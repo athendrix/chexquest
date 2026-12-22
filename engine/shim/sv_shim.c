@@ -119,9 +119,19 @@ void W_ReadLump(lumpindex_t l, void *dst) {
   int n = W_LumpLength(l);
   if (n && vh_asset_read_at(wadpath, dir[l].pos, dst, n) != n) I_Error("cannot read lump %d", l);
 }
-void W_ReadPart(lumpindex_t l, int at, void *dst, int n) {
-  if (at < 0 || n < 0 || at > W_LumpLength(l) - n) I_Error("lump %d: read out of range", l);
-  if (n && vh_asset_read_at(wadpath, dir[l].pos + at, dst, n) != n) I_Error("cannot read lump %d", l);
+/* A lump in the unused end of the arena, good until the next call. One read each: the
+ * console checks a whole chunk of the ROM per read, so many small ones are slow. */
+const void *W_Borrow(lumpindex_t l) {
+  int n = W_LumpLength(l);
+#ifdef CQ_NATIVE_TEST
+  static uint8_t *b;
+  free(b); b = malloc((size_t)n + 1);
+#else
+  if (n > ARENA_BYTES - (64 << 10) || arena_used > (uint32_t)(ARENA_BYTES - (64 << 10) - n)) I_Error("no room to read lump %d", l);
+  uint8_t *b = arena + ((ARENA_BYTES - n) & ~15);
+#endif
+  W_ReadLump(l, b);
+  return b;
 }
 void *W_CacheLumpNum(lumpindex_t l, int tag) {
   void *p = Z_Malloc(W_LumpLength(l), arena_level ? PU_LEVEL : tag, 0);
@@ -140,6 +150,7 @@ fixed_t *textureheight;
 int *texturetranslation, *flattranslation;
 static char (*texname)[8];
 
+static void HashNames(void);
 void SV_LoadTextures(void) {
   int total = 0, at = 1; /* 0 = "-", no texture, as in Doom's use of texture 0 */
   int l[2] = {W_GetNumForName("TEXTURE1"), W_CheckNumForName("TEXTURE2")};
@@ -164,11 +175,27 @@ void SV_LoadTextures(void) {
   numflats = W_GetNumForName("F_END") - firstflat;
   flattranslation = Z_Malloc((numflats + 1) * 4, PU_STATIC, 0);
   for (int i = 0; i < numflats; i++) flattranslation[i] = i;
+  HashNames();
   skyflatnum = R_FlatNumForName("F_SKY1");
+}
+/* names are looked up thousands of times per level: chains by hash, first entry wins as in Doom */
+enum { NHASH = 512 };
+static short texhead[NHASH], flathead[NHASH], *texnext, *flatnext;
+static unsigned Hash(const char *n) {
+  unsigned h = 0;
+  for (int i = 0; i < 8 && n[i]; i++) h = h * 31 + (unsigned)(n[i] >= 'a' && n[i] <= 'z' ? n[i] - 32 : n[i]);
+  return h % NHASH;
+}
+static void HashNames(void) {
+  memset(texhead, -1, sizeof texhead); memset(flathead, -1, sizeof flathead);
+  texnext = Z_Malloc((numtextures + 1) * 2, PU_STATIC, 0); flatnext = Z_Malloc((numflats + 1) * 2, PU_STATIC, 0);
+  if (numtextures > 32767 || numflats > 32767) I_Error("too many pictures");
+  for (int i = numtextures - 1; i >= 0; i--) { unsigned h = Hash(texname[i]); texnext[i] = texhead[h]; texhead[h] = (short)i; }
+  for (int i = numflats - 1; i >= 0; i--) { unsigned h = Hash(dir[firstflat + i].name); flatnext[i] = flathead[h]; flathead[h] = (short)i; }
 }
 int R_CheckTextureNumForName(const char *name) {
   if (name[0] == '-') return 0;
-  for (int i = 0; i < numtextures; i++)
+  for (int i = texhead[Hash(name)]; i >= 0; i = texnext[i])
     if (!strncasecmp(texname[i], name, 8)) return i;
   return -1;
 }
@@ -178,8 +205,8 @@ int R_TextureNumForName(const char *name) {
   return i;
 }
 int R_FlatNumForName(const char *name) {
-  for (int i = firstflat; i < firstflat + numflats; i++)
-    if (!strncasecmp(dir[i].name, name, 8)) return i - firstflat;
+  for (int i = flathead[Hash(name)]; i >= 0; i = flatnext[i])
+    if (!strncasecmp(dir[firstflat + i].name, name, 8)) return i;
   I_Error("no flat %.8s", name);
 }
 void R_PrecacheLevel(void) {}

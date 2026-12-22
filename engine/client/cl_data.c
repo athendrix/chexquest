@@ -85,11 +85,11 @@ int LoadLevelGeo(int game, int level) {
   free(geobuf);
   geobuf = malloc((size_t)size);
   geo.nsectors = 0;
-  if (!geobuf || vh_asset_read_at(path, 0, geobuf, (size_t)size) != size || memcmp(geobuf, "CQG1", 4)) return 0;
+  if (!geobuf || vh_asset_read_at(path, 0, geobuf, (size_t)size) != size || memcmp(geobuf, "CQG2", 4)) return 0;
   struct geo g;
   memcpy(&g, geobuf + 4, 36);
   int64_t need = 40;
-  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints}, sizes[] = {32, 12, 12, 28, 20, 32, 8};
+  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints}, sizes[] = {40, 12, 12, 28, 20, 40, 8};
   void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points};
   for (int i = 0; i < 7; i++) {
     if (counts[i] < 0 || counts[i] > 1 << 20) return 0;
@@ -110,4 +110,4 @@ int LoadLevelGeo(int game, int level) {
   geo = g;
   return 1;
 }
-_Static_assert(sizeof(gsector_t) == 32 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 32 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");
+_Static_assert(sizeof(gsector_t) == 40 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 40 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");

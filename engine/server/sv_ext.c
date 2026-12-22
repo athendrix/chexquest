@@ -111,10 +111,10 @@ static void *Table(int lump, int size, int *count) {
   W_ReadLump(lump, p);
   return p;
 }
-/* records are read a few at a time: the raw lumps would fill the arena */
-#define EACH(lump, T, r, count) \
-  for (int i_ = 0, n_ = W_LumpLength(lump) / (int)sizeof(T), i = 0; i_ < n_; i_ += 64) \
-    for (T buf_[64], *r = (W_ReadPart(lump, i_ * (int)sizeof(T), buf_, (n_ - i_ < 64 ? n_ - i_ : 64) * (int)sizeof(T)), buf_); r < buf_ + (n_ - i_ < 64 ? n_ - i_ : 64); r++, i++)
+/* records are read from the arena's free end, not kept */
+#define EACH(lump, T, r) \
+  for (const T *first_ = W_Borrow(lump), *r = first_, *end_ = first_ + COUNT(lump, T); r < end_; r++)
+#define AT(r) ((int)(r - first_))
 #define COUNT(lump, T) (W_LumpLength(lump) / (int)sizeof(T))
 #define NEW(n, T) Z_Malloc((n) * (int)sizeof(T), PU_LEVEL, 0)
 static void Need(int ok, const char *what) { if (!ok) I_Error("map: bad %s", what); }
@@ -142,7 +142,8 @@ int SV_ExtLoad(int lump) {
   numsectors = COUNT(lump + ML_SECTORS, mapsector3_t);
   Need(numsectors > 0, "sectors");
   sectors = NEW(numsectors, sector_t); xs = NEW(numsectors, xsector_t);
-  EACH(lump + ML_SECTORS, mapsector3_t, m, numsectors) {
+  EACH(lump + ML_SECTORS, mapsector3_t, m) {
+    const int i = AT(m); (void)i;
     sector_t *s = &sectors[i]; xsector_t *q = &xs[i];
     s->floorheight = q->base[0] = m->floor; s->ceilingheight = q->base[1] = m->ceiling;
     s->floorpic = R_FlatNumForName(m->floorpic); s->ceilingpic = R_FlatNumForName(m->ceilingpic);
@@ -154,14 +155,16 @@ int SV_ExtLoad(int lump) {
   }
   numsides = COUNT(lump + ML_SIDEDEFS, mapside3_t);
   sides = NEW(numsides, side_t);
-  EACH(lump + ML_SIDEDEFS, mapside3_t, m, numsides) {
+  EACH(lump + ML_SIDEDEFS, mapside3_t, m) {
+    const int i = AT(m); (void)i;
     Need(m->sector >= 0 && m->sector < numsectors, "side");
     sides[i] = (side_t){m->x, m->y, (short)R_TextureNumForName(m->top), (short)R_TextureNumForName(m->bottom), (short)R_TextureNumForName(m->mid), &sectors[m->sector]};
   }
   acts = Table(lump + ML_BLOCKMAP + 2, sizeof(action_t_), &nacts);
   for (int i = 0; i < nacts; i++) Need(acts[i].act < NACTIONS, "action");
   lines = NEW(numlines, line_t); xl = NEW(numlines, xline_t);
-  EACH(lump + ML_LINEDEFS, mapline3_t, m, numlines) {
+  EACH(lump + ML_LINEDEFS, mapline3_t, m) {
+    const int i = AT(m); (void)i;
     Need(m->v1 >= 0 && m->v1 < numvertexes && m->v2 >= 0 && m->v2 < numvertexes && m->side[0] >= 0 && m->side[0] < numsides && m->side[1] >= -1 && m->side[1] < numsides && m->first + m->count <= nacts, "line");
     line_t *l = &lines[i];
     vertex_t *a = l->v1 = &vertexes[m->v1], *b = l->v2 = &vertexes[m->v2];
@@ -178,7 +181,8 @@ int SV_ExtLoad(int lump) {
   numsegs = COUNT(lump + ML_SEGS, int[4]);
   segs = NEW(numsegs, seg_t);
   typedef struct { int v1, v2, line, side; } mapseg3_t;
-  EACH(lump + ML_SEGS, mapseg3_t, m, numsegs) {
+  EACH(lump + ML_SEGS, mapseg3_t, m) {
+    const int i = AT(m); (void)i;
     Need(m->v1 >= 0 && m->v1 < numvertexes && m->v2 >= 0 && m->v2 < numvertexes && m->line >= 0 && m->line < numlines && (m->side == 0 || (m->side == 1 && lines[m->line].sidenum[1] >= 0)), "wall piece");
     line_t *l = &lines[m->line]; seg_t *s = &segs[i];
     s->v1 = &vertexes[m->v1]; s->v2 = &vertexes[m->v2]; s->linedef = l; s->sidedef = &sides[l->sidenum[m->side]];
@@ -188,13 +192,15 @@ int SV_ExtLoad(int lump) {
   numsubsectors = COUNT(lump + ML_SSECTORS, mapsub3_t);
   Need(numsubsectors > 0 && numsubsectors < 0x8000 && numsegs < 0x8000, "floor pieces");
   subsectors = NEW(numsubsectors, subsector_t);
-  EACH(lump + ML_SSECTORS, mapsub3_t, m, numsubsectors) {
+  EACH(lump + ML_SSECTORS, mapsub3_t, m) {
+    const int i = AT(m); (void)i;
     Need(m->count > 0 && m->first >= 0 && m->first <= numsegs - m->count, "floor piece");
     subsectors[i].numlines = (short)m->count; subsectors[i].firstline = (short)m->first;
   }
   numnodes = COUNT(lump + ML_NODES, mapnode3_t);
   nodes = NEW(numnodes, node_t);
-  EACH(lump + ML_NODES, mapnode3_t, m, numnodes) {
+  EACH(lump + ML_NODES, mapnode3_t, m) {
+    const int i = AT(m); (void)i;
     node_t *n = &nodes[i];
     n->x = m->x; n->y = m->y; n->dx = m->dx; n->dy = m->dy;
     for (int k = 0; k < 2; k++) {
@@ -226,10 +232,11 @@ int SV_ExtLoad(int lump) {
 static int skillbit(void) { return gameskill <= sk_easy ? 1 : gameskill == sk_medium ? 2 : 4; }
 void SV_ExtThings(int lump) {
   nspots = 0;
-  EACH(lump, mapthing3_t, m, 0) if (m->type == 14 || m->type == 9044) nspots++;
+  EACH(lump, mapthing3_t, m) if (m->type == 14 || m->type == 9044) nspots++;
   thingid = NEW(nspots + 1, short); spot = Z_Malloc(nspots * 12 + 4, PU_LEVEL, 0); spotangle = NEW(nspots + 1, angle_t);
   int k = 0;
-  EACH(lump, mapthing3_t, m, 0) {
+  EACH(lump, mapthing3_t, m) {
+    const int i = AT(m); (void)i;
     if (m->type == 14 || m->type == 9044) {
       thingid[k] = (short)m->id; spot[k][0] = m->x; spot[k][1] = m->y; spot[k][2] = m->z;
       spotangle[k++] = (angle_t)((int64_t)m->angle * 0x100000000LL / 360);

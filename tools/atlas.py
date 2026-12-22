@@ -11,8 +11,39 @@ ANIMS = [  # Doom's own animation ranges (p_spec.c): is texture, last, first
     (1, "FIRELAVA", "FIRELAV3"), (1, "FIREMAG3", "FIREMAG1"), (1, "FIREBLU2", "FIREBLU1"), (1, "ROCKRED3", "ROCKRED1"), (1, "BFALL4", "BFALL1"),
     (1, "SFALL4", "SFALL1"), (1, "WFALL4", "WFALL1"), (1, "DBRAIN4", "DBRAIN1")]
 
+_match = {}
+def match_palette(rgb, pal):
+    """nearest palette entries; pal: 256 x 3 ints"""
+    key = pal.tobytes()
+    if key not in _match: _match[key] = {}
+    memo = _match[key]; flat = rgb.reshape(-1, 3).astype(np.int32); codes = flat[:, 0] << 16 | flat[:, 1] << 8 | flat[:, 2]
+    u, inv = np.unique(codes, return_inverse=True); todo = [c for c in u.tolist() if c not in memo]
+    for i in range(0, len(todo), 1024):
+        c = np.array(todo[i:i + 1024]); q = np.stack([c >> 16, c >> 8 & 255, c & 255], 1)
+        d = (((q[:, None] - pal[None]) ** 2) * np.array([3, 5, 2])).sum(2).argmin(1)
+        memo.update(zip(c.tolist(), d.tolist()))
+    return np.array([memo[c] for c in u.tolist()], np.int16)[inv].reshape(rgb.shape[:2])
+
+palette = None  # PNG pictures are matched to this one
+def png(b):
+    import io
+    from PIL import Image
+    left = top = 0; at = 8
+    while at + 8 <= len(b):
+        n, kind = struct.unpack_from(">I4s", b, at)
+        if kind == b"grAb" and n == 8: left, top = struct.unpack_from(">ii", b, at + 8)
+        if kind in (b"IDAT", b"IEND"): break
+        at += 12 + n
+    im = Image.open(io.BytesIO(b), formats=["PNG"])
+    if im.width > 2048 or im.height > 2048: raise ValueError("picture too big")
+    a = np.asarray(im.convert("RGBA")); out = match_palette(a[..., :3], palette)
+    return np.where(a[..., 3] < 128, -1, out).astype(np.int16), max(-999, min(999, left)), max(-999, min(999, top))
+def raw(a): return struct.pack("<4sHH", b"CQI1", a.shape[1], a.shape[0]) + a.astype("<i2").tobytes()
+
 def patch(b):
-    """Doom picture -> (index array, left, top) with -1 for see-through"""
+    """Doom picture, PNG or raw() -> (index array, left, top) with -1 for see-through"""
+    if b[:4] == b"\x89PNG": return png(b)
+    if b[:4] == b"CQI1": w, h = struct.unpack_from("<HH", b, 4); return np.frombuffer(b, "<i2", w * h, 8).reshape(h, w), 0, 0
     w, h, left, top = struct.unpack_from("<HHhh", b, 0)
     if not (0 < w <= 2048 and 0 < h <= 2048) or 8 + 4 * w > len(b): raise ValueError("not a picture")
     a = np.full((h, w), -1, np.int16)
@@ -94,7 +125,8 @@ class Pack:
 def build(lumps, path):
     d = {}
     for n, b in lumps: d[n] = b
-    pal = np.frombuffer(d["PLAYPAL"][:768], np.uint8).reshape(256, 3).astype(int)
+    global palette
+    palette = pal = np.frombuffer(d["PLAYPAL"][:768], np.uint8).reshape(256, 3).astype(int)
     cmap = np.frombuffer(d["COLORMAP"][:34 * 256], np.uint8).reshape(34, 256)
     # one palette entry has to mean "see-through": give up the one with the closest twin
     dist = ((pal[:, None] - pal[None]) ** 2).sum(2) + np.eye(256, dtype=int) * 10 ** 9
@@ -106,7 +138,9 @@ def build(lumps, path):
     ntex = len(tex)
     for _, a in tex: pk.add(fix(a))
     flats = between(lumps, "F_START", "F_END"); fnames = [n for n, _ in flats]
-    for n, b in flats: pk.add(fix(np.frombuffer(b[:4096], np.uint8).reshape(64, 64).astype(np.int16)) if len(b) >= 4096 else np.zeros((1, 1), np.int16))
+    for n, b in flats:
+        if b[:4] in (b"\x89PNG", b"CQI1"): pk.add(fix(patch(b)[0])); continue
+        pk.add(fix(np.frombuffer(b[:4096], np.uint8).reshape(64, 64).astype(np.int16)) if len(b) >= 4096 else np.zeros((1, 1), np.int16))
     # sprites: [sprite][frame][rotation 0..7] -> picture, sign = mirrored
     frames = {}
     for n, b in between(lumps, "S_START", "S_END"):
@@ -140,8 +174,9 @@ def build(lumps, path):
     for istex, last, first in ANIMS:
         ns, base = (tnames, 0) if istex else (fnames, ntex)
         if first in ns and last in ns and ns.index(last) > ns.index(first): anims.append((base + ns.index(first), ns.index(last) - ns.index(first) + 1))
-    sky = tnames.index("SKY1"); skyflat = fnames.index("F_SKY1")
-    out = bytearray(struct.pack("<4s15i", b"CQA1", PAGE, len(pages), used, len(entries), ntex, len(flats), len(index), len(table), len(pics), len(anims), sky, skyflat, hole, 0, 0))
+    sky = tnames.index("SKY1"); skyflat = ntex + fnames.index("F_SKY1")
+    out = bytearray(struct.pack("<4s15i", b"CQA1", PAGE, len(pages), used, len(entries), ntex + 1, len(flats), len(index)  # + 1: the server counts from the lump after F_START
+        , len(table), len(pics), len(anims), sky, skyflat, hole, 0, 0))
     out += b"".join(struct.pack("<8h", *e, 0) for e in entries)
     out += b"".join(struct.pack("<2i", *i) for i in index) + struct.pack(f"<{len(table)}h", *table) + b"\0" * (len(table) % 2 * 2)
     out += b"".join(struct.pack("<8si", n.encode("latin1"), i) for n, i in pics)

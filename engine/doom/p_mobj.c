@@ -821,6 +821,8 @@ void P_SpawnMapThing (mapthing_t* mthing)
 	if (mthing->type == mobjinfo[i].doomednum)
 	    break;
 	
+    if (i==NUMMOBJTYPES && cq_ext)	// Valhalla: things this engine has no rules for
+	return;
     if (i==NUMMOBJTYPES)
 	I_Error ("P_SpawnMapThing: Unknown type %i at (%i, %i)",
 		 mthing->type,

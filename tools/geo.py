@@ -28,6 +28,60 @@ def clean(poly):
     while len(out) > 1 and abs(out[0][0] - out[-1][0]) + abs(out[0][1] - out[-1][1]) <= 0.02: out.pop()
     return out if len(out) > 2 else []
 
+def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts):
+    """secs: (floor, ceiling, pics, light, special, 6 plane numbers) and so on, as cl.h has them"""
+    out = bytearray(struct.pack("<4s9i", b"CQG2", len(secs), len(sides), len(lines), len(segs), len(subs), len(nodes), len(pv), nverts, 0))
+    s16 = lambda v: max(-32768, min(32767, round(v)))
+    for s in secs: out += struct.pack("<iiHHhh6f", *s)
+    for s in sides: out += struct.pack("<hhHHHH", s16(s[0]), s16(s[1]), *s[2:])
+    for l in lines: out += struct.pack("<hhhhHH", *map(s16, l[:4]), l[4], l[5])
+    for s in segs: out += struct.pack("<5fHHHH", *s)
+    for s in subs: out += struct.pack("<5i", *s)
+    for n in nodes: out += struct.pack("<4f8h2I", *n)
+    for p in pv: out += struct.pack("<2f", *p)
+    open(path, "wb").write(out)
+
+def pieces(verts, segs, subs, nodes):
+    """the convex floor polygon of each subsector; segs: (v1, v2, ..), subs: (count, first)"""
+    xs, ys = [v[0] for v in verts], [v[1] for v in verts]
+    box = [(min(xs) - 64, min(ys) - 64), (min(xs) - 64, max(ys) + 64), (max(xs) + 64, max(ys) + 64), (max(xs) + 64, min(ys) - 64)]
+    polys = [[] for _ in subs]; stack = [(len(nodes) - 1 if nodes else 0x80000000, box)]
+    while stack:
+        n, poly = stack.pop()
+        if n & 0x80000000:
+            n &= 0x7fffffff; cnt, first = subs[n]
+            for s in segs[first:first + cnt]:
+                a, b = verts[s[0]], verts[s[1]]
+                if poly and (a != b): poly = clip(poly, a[0], a[1], b[0] - a[0], b[1] - a[1])
+            polys[n] = clean(poly); continue
+        x, y, dx, dy = nodes[n][:4]
+        stack.append((nodes[n][12], clip(poly, x, y, dx, dy) if poly else poly))
+        stack.append((nodes[n][13], clip(poly, x, y, -dx, -dy) if poly else poly))
+    return polys
+
+def build_map(m, tex, flats, path):
+    """the same for a cq3.Map"""
+    num, fl = {}, {}
+    for i, n in enumerate(tex): num.setdefault(n, i)
+    for i, n in enumerate(flats): fl[n] = len(tex) + i
+    t = lambda n: num.get(n.upper(), 0) if n != "-" else 0
+    fx = lambda v: round(v * 65536); subs, nodes, P = m.k["subs"], m.k["nodes"], m.P
+    real = [[e for e in s if e[2] is not None] for s in subs]; osub, oseg, pv, flat = [], [], [], []
+    for s in real: flat.append((len(s), sum(c for c, _ in flat[-1:]) + (flat[-1][1] if flat else 0)))
+    polys = [clean([P[e[0]] for e in s]) for s in subs] if m.k["closed"] else pieces(P, [e for s in real for e in s], flat, nodes)
+    for s, (cnt, first), poly in zip(real, flat, polys):
+        osub.append((m.sector_of(s), first, cnt, len(pv), len(poly))); pv += poly
+        for a, b, l, d in s:
+            ln = m.L[l]; sd, bk = (ln["sidefront"], ln["sideback"])[::1 - 2 * d]; o = P[ln["v2" if d else "v1"]]
+            off = ((P[a][0] - o[0]) ** 2 + (P[a][1] - o[1]) ** 2) ** .5
+            oseg.append((*P[a], *P[b], off, sd, bk if bk >= 0 else 0xffff, l, d))
+    flag = lambda l: (1 if l.get("blocking") else 0) | (4 if l["sideback"] >= 0 else 0) | (8 if l.get("dontpegtop") else 0) | (16 if l.get("dontpegbottom") else 0) | (32 if l.get("secret") else 0) | (128 if l.get("dontdraw") else 0)
+    secs = [(fx(s["heightfloor"]), fx(s["heightceiling"]), fl.get(s["texturefloor"].upper(), len(tex)), fl.get(s["textureceiling"].upper(), len(tex)), s["lightlevel"], 0,
+             f[0], f[1], c[0], c[1], f[2] - s["heightfloor"], c[2] - s["heightceiling"]) for s, (f, c) in zip(m.C, m.planes)]
+    write(path, secs, [(s["offsetx"], s["offsety"], t(s["texturetop"]), t(s["texturebottom"]), t(s["texturemiddle"]), s["sector"]) for s in m.S],
+          [(*P[l["v1"]], *P[l["v2"]], flag(l), 0) for l in m.L], oseg, osub, nodes, pv, len(P))
+    return len(osub), sum(1 for p in polys if not p)
+
 def build(m, tex, flats, path):
     """m: {lump name: bytes}; tex/flats: name lists giving the server's numbers"""
     num = {}
@@ -37,21 +91,9 @@ def build(m, tex, flats, path):
     verts = recs(m["VERTEXES"], "<hh"); lines = recs(m["LINEDEFS"], "<7H"); sides = recs(m["SIDEDEFS"], "<hh8s8s8sh")
     secs = recs(m["SECTORS"], "<hh8s8shhh"); segs = recs(m["SEGS"], "<HHhHhh"); subs = recs(m["SSECTORS"], "<HH")
     nodes = recs(m["NODES"], "<4h8h2H")
-    xs, ys = [v[0] for v in verts], [v[1] for v in verts]
-    box = [(min(xs) - 64, min(ys) - 64), (min(xs) - 64, max(ys) + 64), (max(xs) + 64, max(ys) + 64), (max(xs) + 64, min(ys) - 64)]
-    polys = [[] for _ in subs]
-    stack = [(len(nodes) - 1 if nodes else SUB, box)]
-    while stack:
-        n, poly = stack.pop()
-        if n & SUB:
-            cnt, first = subs[n & ~SUB]
-            for s in segs[first:first + cnt]:
-                a, b = verts[s[0]], verts[s[1]]
-                if poly and (a != b): poly = clip(poly, a[0], a[1], b[0] - a[0], b[1] - a[1])
-            polys[n & ~SUB] = clean(poly); continue
-        x, y, dx, dy = nodes[n][:4]
-        stack.append((nodes[n][12], clip(poly, x, y, dx, dy) if poly else poly))
-        stack.append((nodes[n][13], clip(poly, x, y, -dx, -dy) if poly else poly))
+    kid = lambda k: (k & 0x7fff) | 0x80000000 if k & SUB else k
+    nodes = [(*n[:12], kid(n[12]), kid(n[13])) for n in nodes]
+    polys = pieces(verts, segs, subs, nodes)
     pv, osub, oseg = [], [], []
     t = lambda b: num.get(name(b), 0) if name(b) != "-" else 0
     for i, (cnt, first) in enumerate(subs):
@@ -61,15 +103,6 @@ def build(m, tex, flats, path):
         a, b, l = verts[s[0]], verts[s[1]], lines[s[3]]
         back = l[6 - s[4]] if (l[2] & 4) else 0xffff
         oseg.append((*a, *b, s[5], l[5 + s[4]], back, s[3], s[4]))
-    out = bytearray(struct.pack("<4s9i", b"CQG1", len(secs), len(sides), len(lines), len(oseg), len(osub), len(nodes), len(pv), len(verts), 0))
-    for s in secs: out += struct.pack("<iiHHhh4f", s[0] << 16, s[1] << 16, fl.get(name(s[2]), 0), fl.get(name(s[3]), 0), s[4], s[5], 0, 0, 0, 0)
-    for s in sides: out += struct.pack("<hhHHHH", s[0], s[1], t(s[2]), t(s[3]), t(s[4]), s[5])
-    for l in lines: out += struct.pack("<hhhhHH", *verts[l[0]], *verts[l[1]], l[2], l[3])
-    for s in oseg: out += struct.pack("<4ffHHHH", *s)
-    for s in osub: out += struct.pack("<5i", *s)
-    for n in nodes:
-        c = [(k & 0x7fff) | 0x80000000 if k & SUB else k for k in n[12:14]]
-        out += struct.pack("<4h8h2I", *n[:12], *c)
-    for p in pv: out += struct.pack("<2f", *p)
-    open(path, "wb").write(out)
+    write(path, [(s[0] << 16, s[1] << 16, fl.get(name(s[2]), 0), fl.get(name(s[3]), 0), s[4], s[5], 0, 0, 0, 0, 0, 0) for s in secs],
+          [(s[0], s[1], t(s[2]), t(s[3]), t(s[4]), s[5]) for s in sides], [(*verts[l[0]], *verts[l[1]], l[2], l[3]) for l in lines], oseg, osub, nodes, pv, len(verts))
     return len(osub), sum(1 for p in polys if not p)

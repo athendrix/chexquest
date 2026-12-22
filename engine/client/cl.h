@@ -13,12 +13,12 @@
 
 /* ---- data built by tools/build_data.py */
 typedef struct { int16_t page, x, y, w, h, left, top, pad; } pic_t;
-typedef struct { int32_t floor, ceiling; uint16_t floorpic, ceilingpic; int16_t light, special; float fa, fb, ca, cb; } gsector_t;
+typedef struct { int32_t floor, ceiling; uint16_t floorpic, ceilingpic; int16_t light, special; float fa, fb, ca, cb, fk, ck; } gsector_t; /* height at x, y = floor + fk + fa x + fb y */
 typedef struct { int16_t xoff, yoff; uint16_t top, bottom, mid, sector; } gside_t;
 typedef struct { int16_t x1, y1, x2, y2; uint16_t flags, special; } gline_t;
 typedef struct { float x1, y1, x2, y2, offset; uint16_t side, back, line, dir; } gseg_t;
 typedef struct { int32_t sector, firstseg, nsegs, firstpoint, npoints; } gsub_t;
-typedef struct { int16_t x, y, dx, dy, box[2][4]; uint32_t child[2]; } gnode_t;
+typedef struct { float x, y, dx, dy; int16_t box[2][4]; uint32_t child[2]; } gnode_t;
 typedef struct { float x, y; } gpoint_t;
 extern struct geo {
   int nsectors, nsides, nlines, nsegs, nsubs, nnodes, npoints, nverts, pad;

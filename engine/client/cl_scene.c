@@ -81,13 +81,13 @@ static int BoxVisible(const int16_t *b) { /* top, bottom, left, right */
 
 /* ---- walls */
 static float Mix(int32_t a, int32_t b) { return ((float)a + (float)(b - a) * tickfrac) * (1 / 65536.f); }
-typedef struct { float f, c, fa, fb, ca, cb; const gsector_t *s; } heights_t;
+typedef struct { float f, c, fa, fb, ca, cb, fk, ck; const gsector_t *s; } heights_t; /* f and c alone line up pictures */
 static heights_t Heights(int i) {
   const gsector_t *a = &before.sector[i], *b = &now.sector[i];
-  return (heights_t){Mix(a->floor, b->floor), Mix(a->ceiling, b->ceiling), b->fa, b->fb, b->ca, b->cb, b};
+  return (heights_t){Mix(a->floor, b->floor), Mix(a->ceiling, b->ceiling), b->fa, b->fb, b->ca, b->cb, b->fk, b->ck, b};
 }
-#define FLOORAT(h, x, y) ((h).f + (h).fa * (x) + (h).fb * (y))
-#define CEILAT(h, x, y) ((h).c + (h).ca * (x) + (h).cb * (y))
+#define FLOORAT(h, x, y) ((h).f + (h).fk + (h).fa * (x) + (h).fb * (y))
+#define CEILAT(h, x, y) ((h).c + (h).ck + (h).ca * (x) + (h).cb * (y))
 
 static void Wall(int pass, const gseg_t *s, int pic, float b1, float t1, float b2, float t2, float textop, float u, float len, int light, int alpha) {
   if (t1 <= b1 && t2 <= b2) return;
@@ -168,8 +168,8 @@ static void DrawSubsector(const gsub_t *s) {
   heights_t h = Heights(s->sector);
   seen[s->sector] = 1;
   if (s->npoints > 2) {
-    if (cam.z > FLOORAT(h, cam.x, cam.y)) Flat(s, h.s->floorpic, h.f, h.fa, h.fb, h.s->light);
-    if (cam.z < CEILAT(h, cam.x, cam.y)) Flat(s, h.s->ceilingpic, h.c, h.ca, h.cb, h.s->light);
+    if (cam.z > FLOORAT(h, cam.x, cam.y)) Flat(s, h.s->floorpic, h.f + h.fk, h.fa, h.fb, h.s->light);
+    if (cam.z < CEILAT(h, cam.x, cam.y)) Flat(s, h.s->ceilingpic, h.c + h.ck, h.ca, h.cb, h.s->light);
   }
   for (int i = 0; i < s->nsegs; i++) DrawSeg(&geo.segs[s->firstseg + i], &h);
 }

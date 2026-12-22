@@ -5,15 +5,15 @@ usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] [--sound
 """
 import argparse, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import atlas, audio, bonus, geo
+import atlas, audio, bonus, cq3, geo, ipk3
 
 MAPLUMPS = "THINGS LINEDEFS SIDEDEFS VERTEXES SEGS SSECTORS NODES SECTORS REJECT BLOCKMAP".split()
 NSTATES, NMOBJ, NTEXT = 967, 137, 40
 
 def die(m): sys.exit("build_data: " + m)
 
-def read_wad(path):
-    b = open(path, "rb").read()
+def read_wad(path): return read_wad_bytes(open(path, "rb").read(), path)
+def read_wad_bytes(b, path):
     if b[:4] not in (b"IWAD", b"PWAD"): die(f"{path} is not a WAD")
     n, at = struct.unpack_from("<ii", b, 4)
     if n < 0 or at < 0 or at + 16 * n > len(b): die(f"{path}: damaged directory")
@@ -99,6 +99,7 @@ def main():
     for a in ("chex", "exe", "out"): p.add_argument("--" + a, required=True)
     p.add_argument("--chex2")
     p.add_argument("--doom", nargs="+", help="your DOOM.WAD (and SIGIL.WAD, SIGIL2.WAD): adds its level layouts, in Chex Quest's art, as a bonus quest")
+    p.add_argument("--chex3", help="chex3gzd .ipk3 from Chex Quest 3 v2")
     p.add_argument("--soundfont", help="an .sf2 file; chex3gzd.sf2 from Chex Quest 3 fits best")
     a = p.parse_args()
     rules, text = exe_tables(a.exe)
@@ -120,6 +121,20 @@ def main():
         for k, m in maps.items():
             n, empty = geo.build({a: b for a, b in m[1:]}, tex, flats, f"{ast}/{name}_{k[3]}.geo")
             print(f"  {k}: {n} floor pieces, {empty} without area")
+    if a.chex3:
+        fs = ipk3.files(a.chex3); odd = {}; maps = {}
+        for n in sorted(k for k in fs if re.fullmatch(r"maps/e[123]m[1-5]\.wad", k)):
+            name = n[5:9].upper(); lump = dict(l for l in read_wad_bytes(fs[n], n)); maps[name] = cq3.Map(lump, lambda t, name=name: odd.setdefault(t, set()).add(name)); maps[name].out = maps[name].lumps(name)
+        if len(maps) != 15: die(f"{a.chex3}: expected 15 levels, found {len(maps)}")
+        walls = {s[k].upper() for m in maps.values() for s in m.S for k in ("texturetop", "texturebottom", "texturemiddle")} | {n for m in maps.values() for n in m.names}
+        floors = {s[k].upper() for m in maps.values() for s in m.C for k in ("texturefloor", "textureceiling")} | {"F_SKY1"}
+        rest, lost = ipk3.lumps(fs, walls, floors)
+        for t, w in odd.items(): print(f"  not understood: {t} in {sorted(w)}")
+        if lost: print("  pictures not found:", lost)
+        write_wad(f"{srv}/cq3.wad", server_lumps({n: m.out for n, m in maps.items()}, rest))
+        names = list(maps); write_levels(a.out, "cq3", 0, [(int(n[1]), int(n[3]), i + 2 if i < 14 else 0, i + 2 if i < 14 else 0, "") for i, n in enumerate(names)])
+        info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics"); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
+        for i, (n, m) in enumerate(maps.items()): k, empty = geo.build_map(m, tex, flats, f"{ast}/cq3_{i + 1}.geo"); print(f"  {n}: {k} floor pieces, {empty} without area")
     if a.doom:
         rest = split(base)[1]; maps = {k: m for f in a.doom for k, m in split(read_wad(f))[0].items()}
         tex = [n for n, _ in atlas.textures(rest)]; flats = [n for n, _ in atlas.between(rest, "F_START", "F_END")]
