@@ -22,6 +22,7 @@
 
 
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <stdlib.h>
 
 
@@ -305,6 +306,13 @@ void P_LineOpening (line_t* linedef)
 	return;
     }
 	 
+    if (cq_ext)	// Valhalla: nobody in particular is asking, so take the middle
+    {
+	fixed_t mx = linedef->v1->x + linedef->dx/2, my = linedef->v1->y + linedef->dy/2;
+	SV_OpeningAt (linedef, mx, my, SV_FloorAt (linedef->frontsector, mx, my), 56*FRACUNIT);
+	return;
+    }
+
     front = linedef->frontsector;
     back = linedef->backsector;
 	
@@ -482,6 +490,9 @@ P_BlockLinesIterator
 	return true;
     }
     
+    if (cq_ext)
+	return SV_BlockLines (x, y, func);
+
     offset = y*bmapwidth+x;
 	
     offset = *(blockmap+offset);
@@ -599,10 +610,11 @@ PIT_AddLineIntercepts (line_t* ld)
     }
     
 	
+    if (intercept_p >= intercepts + MAXINTERCEPTS)	// Valhalla: bounded
+	return true;
     intercept_p->frac = frac;
     intercept_p->isaline = true;
     intercept_p->d.line = ld;
-    InterceptsOverrun(intercept_p - intercepts, intercept_p);
     intercept_p++;
 
     return true;	// continue
@@ -665,10 +677,11 @@ boolean PIT_AddThingIntercepts (mobj_t* thing)
     if (frac < 0)
 	return true;		// behind source
 
+    if (intercept_p >= intercepts + MAXINTERCEPTS)	// Valhalla: bounded
+	return true;
     intercept_p->frac = frac;
     intercept_p->isaline = false;
     intercept_p->d.thing = thing;
-    InterceptsOverrun(intercept_p - intercepts, intercept_p);
     intercept_p++;
 
     return true;		// keep going

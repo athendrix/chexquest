@@ -19,6 +19,7 @@
 
 
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <math.h>
 #include <stdlib.h>
 
@@ -811,11 +812,13 @@ P_SetupLevel
 
     lumpnum = W_GetNumForName (lumpname);
 	
-    maplumpinfo = lumpinfo[lumpnum];
+    // (Valhalla: no maplumpinfo; nothing reads it)
 
     leveltime = 0;
 	
     // note: most of this ordering is important	
+    if (!SV_ExtLoad (lumpnum))	// Valhalla: maps in the wider format load themselves
+    {
     P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
@@ -828,10 +831,14 @@ P_SetupLevel
 
     P_GroupLines ();
     P_LoadReject (lumpnum+ML_REJECT);
+    }
 
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
-    P_LoadThings (lumpnum+ML_THINGS);
+    if (cq_ext)
+	SV_ExtThings (lumpnum+ML_THINGS);
+    else
+	P_LoadThings (lumpnum+ML_THINGS);
     
     // if deathmatch, randomly spawn the active players
     if (deathmatch)

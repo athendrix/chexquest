@@ -17,6 +17,7 @@
 //
 
 
+#include "../server/sv_ext.h"	// Valhalla
 #include "doomdef.h"
 #include "doomstat.h"
 
@@ -158,6 +159,10 @@ P_InterceptVector2
     return frac;
 }
 
+// Valhalla: P_CrossSubsector has locals of the same names
+static fixed_t OpenBottom (void) { return openbottom; }
+static fixed_t OpenTop (void) { return opentop; }
+
 //
 // P_CrossSubsector
 // Returns true
@@ -240,6 +245,28 @@ boolean P_CrossSubsector (int num)
 	// crosses a two sided line
 	front = seg->frontsector;
 	back = seg->backsector;
+
+	if (cq_ext)	// Valhalla: slopes and stacked floors
+	{
+	    frac = P_InterceptVector2 (&strace, &divl);
+	    SV_OpeningAt (line, strace.x + FixedMul (strace.dx, frac), strace.y + FixedMul (strace.dy, frac),
+			  sightzstart + FixedMul ((topslope+bottomslope)/2, frac), 0);
+	    openbottom = OpenBottom ();
+	    opentop = OpenTop ();
+	    if (openbottom >= opentop)
+		return false;
+	    if (frac <= 0)
+		continue;
+	    slope = FixedDiv (openbottom - sightzstart, frac);
+	    if (slope > bottomslope)
+		bottomslope = slope;
+	    slope = FixedDiv (opentop - sightzstart, frac);
+	    if (slope < topslope)
+		topslope = slope;
+	    if (topslope <= bottomslope)
+		return false;
+	    continue;
+	}
 
 	// no wall to block sight with?
 	if (front->floorheight == back->floorheight

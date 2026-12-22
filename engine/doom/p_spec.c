@@ -21,6 +21,7 @@
 //
 
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <stdlib.h>
 
 #include "doomdef.h"
@@ -322,7 +323,7 @@ fixed_t	P_FindHighestFloorSurrounding(sector_t *sec)
 // Thanks to entryway for the Vanilla overflow emulation.
 
 // 20 adjoining sectors max!
-#define MAX_ADJOINING_SECTORS     20
+#define MAX_ADJOINING_SECTORS     254
 
 fixed_t
 P_FindNextHighestFloor
@@ -347,17 +348,8 @@ P_FindNextHighestFloor
         
         if (other->floorheight > height)
         {
-            // Emulation of memory (stack) overflow
-            if (h == MAX_ADJOINING_SECTORS + 1)
-            {
-                height = other->floorheight;
-            }
-            else if (h == MAX_ADJOINING_SECTORS + 2)
-            {
-                // Fatal overflow: game crashes at 22 sectors
-                I_Error("Sector with more than 22 adjoining sectors. "
-                        "Vanilla will crash here");
-            }
+            if (h == MAX_ADJOINING_SECTORS + 2)	// Valhalla: bounded
+                break;
 
             heightlist[h++] = other->floorheight;
         }
@@ -506,6 +498,11 @@ P_CrossSpecialLine
     int		ok;
 
     line = &lines[linenum];
+    if (cq_ext)
+    {
+	SV_Trigger (line, side, thing, XT_CROSS);
+	return;
+    }
     
     if (gameversion <= exe_doom_1_2)
     {
@@ -982,6 +979,12 @@ P_ShootSpecialLine
 {
     int		ok;
     
+    if (cq_ext)
+    {
+	SV_Trigger (line, 0, thing, XT_SHOOT);
+	return;
+    }
+
     //	Impacts that other things can activate.
     if (!thing->player)
     {
@@ -1033,7 +1036,7 @@ void P_PlayerInSpecialSector (player_t* player)
     sector = player->mo->subsector->sector;
 
     // Falling, not all the way down yet?
-    if (player->mo->z != sector->floorheight)
+    if (player->mo->z != SV_FloorAt (sector, player->mo->x, player->mo->y))
 	return;	
 
     // Has hitten ground.
@@ -1083,9 +1086,6 @@ void P_PlayerInSpecialSector (player_t* player)
 	break;
 			
       default:
-	I_Error ("P_PlayerInSpecialSector: "
-		 "unknown special %i",
-		 sector->special);
 	break;
     };
 }

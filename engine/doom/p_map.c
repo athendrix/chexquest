@@ -17,6 +17,7 @@
 //	Shooting and aiming.
 //
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -161,8 +162,8 @@ P_TeleportMove
     // that contains the point.
     // Any contacted lines the step closer together
     // will adjust them.
-    tmfloorz = tmdropoffz = newsubsec->sector->floorheight;
-    tmceilingz = newsubsec->sector->ceilingheight;
+    SV_Span (newsubsec->sector, x, y, thing->z, thing->height, &tmfloorz, &tmceilingz);	// Valhalla
+    tmdropoffz = tmfloorz;
 			
     validcount++;
     numspechit = 0;
@@ -233,12 +234,22 @@ boolean PIT_CheckLine (line_t* ld)
 	if ( ld->flags & ML_BLOCKING )
 	    return false;	// explicitly blocking everything
 
+	if (cq_ext && tmthing->player && ld->flags & XL_BLOCKPLAYERS)
+	    return false;
+
 	if ( !tmthing->player && ld->flags & ML_BLOCKMONSTERS )
 	    return false;	// block monsters only
     }
 
+    if (cq_ext && (ld->flags & XL_BLOCKALL
+	|| ((tmthing->flags & MF_MISSILE) && ld->flags & XL_BLOCKSHOTS)))
+	return false;
+
     // set openrange, opentop, openbottom
-    P_LineOpening (ld);	
+    if (cq_ext)
+	SV_OpeningNear (ld, tmthing, tmx, tmy);
+    else
+	P_LineOpening (ld);	
 	
     // adjust floor / ceiling heights
     if (opentop < tmceilingz)
@@ -254,16 +265,11 @@ boolean PIT_CheckLine (line_t* ld)
 	tmdropoffz = lowfloor;
 		
     // if contacted a special line, add it to the list
-    if (ld->special)
+    if (ld->special && numspechit < MAXSPECIALCROSS)	// Valhalla: bounded
     {
         spechit[numspechit] = ld;
 	numspechit++;
 
-        // fraggle: spechits overrun emulation code from prboom-plus
-        if (numspechit > MAXSPECIALCROSS_ORIGINAL)
-        {
-            SpechitOverrun(ld);
-        }
     }
 
     return true;
@@ -437,8 +443,8 @@ P_CheckPosition
     // that contains the point.
     // Any contacted lines the step closer together
     // will adjust them.
-    tmfloorz = tmdropoffz = newsubsec->sector->floorheight;
-    tmceilingz = newsubsec->sector->ceilingheight;
+    SV_Span (newsubsec->sector, x, y, thing->z, thing->height, &tmfloorz, &tmceilingz);	// Valhalla
+    tmdropoffz = tmfloorz;
 			
     validcount++;
     numspechit = 0;
@@ -523,6 +529,11 @@ P_TryMove
 
     oldx = thing->x;
     oldy = thing->y;
+    // Valhalla: walking down a slope keeps your feet on it
+    if (cq_ext && thing->z == thing->floorz && tmfloorz < thing->z && thing->momz <= 0
+	&& thing->z - tmfloorz <= 24*FRACUNIT && !(thing->flags & (MF_MISSILE|MF_NOGRAVITY))
+	&& (SV_Sloped (R_PointInSubsector (oldx, oldy)->sector) || SV_Sloped (R_PointInSubsector (x, y)->sector)))
+	thing->z = tmfloorz;
     thing->floorz = tmfloorz;
     thing->ceilingz = tmceilingz;	
     thing->x = x;
@@ -687,8 +698,14 @@ boolean PTR_SlideTraverse (intercept_t* in)
     }
 
     // set openrange, opentop, openbottom
-    P_LineOpening (li);
+    if (cq_ext)
+	SV_OpeningNear (li, slidemo, slidemo->x, slidemo->y);
+    else
+	P_LineOpening (li);
     
+    if (cq_ext && li->flags & (ML_BLOCKING|XL_BLOCKALL|(slidemo->player ? XL_BLOCKPLAYERS : 0)))
+	goto isblocking;
+
     if (openrange < slidemo->height)
 	goto isblocking;		// doesn't fit
 		
@@ -838,6 +855,16 @@ fixed_t		attackrange;
 fixed_t		aimslope;
 
 
+// Valhalla: the opening where the trace crosses a line, at the height it crosses
+static void OpeningOnTrace (line_t* li, fixed_t frac, fixed_t slope, fixed_t dist)
+{
+    if (cq_ext)
+	SV_OpeningAt (li, trace.x + FixedMul (trace.dx, frac), trace.y + FixedMul (trace.dy, frac),
+		      shootz + FixedMul (slope, dist), 0);
+    else
+	P_LineOpening (li);
+}
+
 //
 // PTR_AimTraverse
 // Sets linetaget and aimslope when a target is aimed at.
@@ -862,14 +889,13 @@ PTR_AimTraverse (intercept_t* in)
 	// Crosses a two sided line.
 	// A two sided line will restrict
 	// the possible target ranges.
-	P_LineOpening (li);
+	dist = FixedMul (attackrange, in->frac);
+	OpeningOnTrace (li, in->frac, (topslope+bottomslope)/2, dist);
 	
 	if (openbottom >= opentop)
 	    return false;		// stop
-	
-	dist = FixedMul (attackrange, in->frac);
 
-        if (li->backsector == NULL
+        if (cq_ext || li->backsector == NULL
          || li->frontsector->floorheight != li->backsector->floorheight)
 	{
 	    slope = FixedDiv (openbottom - shootz , dist);
@@ -877,7 +903,7 @@ PTR_AimTraverse (intercept_t* in)
 		bottomslope = slope;
 	}
 		
-	if (li->backsector == NULL
+	if (cq_ext || li->backsector == NULL
          || li->frontsector->ceilingheight != li->backsector->ceilingheight)
 	{
 	    slope = FixedDiv (opentop - shootz , dist);
@@ -955,9 +981,10 @@ boolean PTR_ShootTraverse (intercept_t* in)
 	    goto hitline;
 	
 	// crosses a two sided line
-	P_LineOpening (li);
-		
 	dist = FixedMul (attackrange, in->frac);
+	OpeningOnTrace (li, in->frac, aimslope, dist);
+	if (cq_ext && li->flags & (XL_BLOCKALL|XL_BLOCKHITSCAN))
+	    goto hitline;
 
         // e6y: emulation of missed back side on two-sided lines.
         // backsector can be NULL when emulating missing back side.
@@ -974,14 +1001,14 @@ boolean PTR_ShootTraverse (intercept_t* in)
         }
         else
         {
-            if (li->frontsector->floorheight != li->backsector->floorheight)
+            if (cq_ext || li->frontsector->floorheight != li->backsector->floorheight)
             {
                 slope = FixedDiv (openbottom - shootz , dist);
                 if (slope > aimslope)
                     goto hitline;
             }
 
-            if (li->frontsector->ceilingheight != li->backsector->ceilingheight)
+            if (cq_ext || li->frontsector->ceilingheight != li->backsector->ceilingheight)
             {
                 slope = FixedDiv (opentop - shootz , dist);
                 if (slope < aimslope)

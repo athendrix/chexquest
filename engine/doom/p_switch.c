@@ -17,6 +17,7 @@
 //	Switches, buttons. Two-state animation. Exits.
 //
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <stdio.h>
 
 #include "i_system.h"
@@ -265,6 +266,9 @@ P_UseSpecialLine
   line_t*	line,
   int		side )
 {               
+
+    if (cq_ext)	// Valhalla
+	return SV_Trigger (line, side, thing, XT_USE);
 
     // Err...
     // Use the back sides of VERY SPECIAL lines...

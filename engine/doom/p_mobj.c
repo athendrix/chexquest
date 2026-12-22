@@ -16,6 +16,7 @@
 //	Moving object handling. Spawn functions.
 //
 
+#include "../server/sv_ext.h"	// Valhalla
 #include <stdio.h>
 
 #include "i_system.h"
@@ -219,7 +220,7 @@ void P_XYMovement (mobj_t* mo)
 	    || mo->momy > FRACUNIT/4
 	    || mo->momy < -FRACUNIT/4)
 	{
-	    if (mo->floorz != mo->subsector->sector->floorheight)
+	    if (mo->floorz != SV_FloorAt (mo->subsector->sector, mo->x, mo->y))
 		return;
 	}
     }
@@ -555,8 +556,10 @@ P_SpawnMobj
     // set subsector and/or block links
     P_SetThingPosition (mobj);
 	
-    mobj->floorz = mobj->subsector->sector->floorheight;
-    mobj->ceilingz = mobj->subsector->sector->ceilingheight;
+    SV_Span (mobj->subsector->sector, x, y,	// Valhalla
+	     z == ONFLOORZ ? SV_FloorAt (mobj->subsector->sector, x, y) :
+	     z == ONCEILINGZ ? SV_CeilingAt (mobj->subsector->sector, x, y) - mobj->height : z,
+	     mobj->height, &mobj->floorz, &mobj->ceilingz);
 
     if (z == ONFLOORZ)
 	mobj->z = mobj->floorz;

@@ -18,6 +18,7 @@
 //
 
 
+#include "../server/sv_ext.h"	// Valhalla
 #include "z_zone.h"
 #include "p_local.h"
 
@@ -135,6 +136,7 @@ void P_Ticker (void)
 	    P_PlayerThink (&players[i]);
 			
     P_RunThinkers ();
+    SV_ExtTick ();	// Valhalla
     P_UpdateSpecials ();
     P_RespawnSpecials ();
 

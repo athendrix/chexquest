@@ -119,6 +119,10 @@ void W_ReadLump(lumpindex_t l, void *dst) {
   int n = W_LumpLength(l);
   if (n && vh_asset_read_at(wadpath, dir[l].pos, dst, n) != n) I_Error("cannot read lump %d", l);
 }
+void W_ReadPart(lumpindex_t l, int at, void *dst, int n) {
+  if (at < 0 || n < 0 || at > W_LumpLength(l) - n) I_Error("lump %d: read out of range", l);
+  if (n && vh_asset_read_at(wadpath, dir[l].pos + at, dst, n) != n) I_Error("cannot read lump %d", l);
+}
 void *W_CacheLumpNum(lumpindex_t l, int tag) {
   void *p = Z_Malloc(W_LumpLength(l), arena_level ? PU_LEVEL : tag, 0);
   W_ReadLump(l, p);
