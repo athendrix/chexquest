@@ -26,7 +26,7 @@ extern struct geo {
   gsector_t *sectors; gside_t *sides; gline_t *lines; gseg_t *segs; gsub_t *subs; gnode_t *nodes; gpoint_t *points; gstack_t *stacks;
   int *firststack; /* nsectors + 1 of them: slabs are sorted by sector */
 } geo;
-extern int numpics, numpages, texfirstflat, skytex, skyflat, hole, lastrows;
+extern int numpics, numpages, texfirstflat, skies[3] /* per episode */, skyflat, hole, lastrows;
 extern pic_t *pics;
 extern uint8_t *pagedata;      /* numpages x PAGE x PAGE, palette indices */
 extern uint8_t *lut;           /* 34 light levels x 256 colours x RGB */

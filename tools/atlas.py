@@ -122,7 +122,8 @@ class Pack:
         used = max(e[1][2] + e[1][4] for e in self.seen.values() if e[1][0] == len(pages) - 1)
         return pages, used, [(*e[1], l, t) for e, l, t in self.pics]
 
-def build(lumps, path, extra=()):
+def build(lumps, path, extra=(), skies=("SKY1",), moving=()):
+    """extra: more sprite names; skies: one per episode; moving: [(picture, tics, [pictures shown in turn])]"""
     d = {}
     for n, b in lumps: d[n] = b
     global palette
@@ -173,14 +174,23 @@ def build(lumps, path, extra=()):
     anims = []
     for istex, last, first in ANIMS:
         ns, base = (tnames, 0) if istex else (fnames, ntex)
-        if first in ns and last in ns and ns.index(last) > ns.index(first): anims.append((base + ns.index(first), ns.index(last) - ns.index(first) + 1))
-    sky = tnames.index("SKY1"); skyflat = ntex + fnames.index("F_SKY1")
-    out = bytearray(struct.pack("<4s15i", b"CQA1", PAGE, len(pages), used, len(entries), ntex + 1, len(flats), len(index)  # + 1: the server counts from the lump after F_START
-        , len(table), len(pics), len(anims), sky, skyflat, hole, 0, 0))
+        if first in ns and last in ns and ns.index(last) > ns.index(first):
+            a, n = ns.index(first), ns.index(last) - ns.index(first) + 1
+            for k in range(n): anims.append((base + a + k, 8, [base + a + (k + j) % n for j in range(n)]))
+    place = {**{n: ntex + i for i, n in reversed(list(enumerate(fnames)))}, **{n: i for i, n in reversed(list(enumerate(tnames)))}}
+    for n, tics, seq in moving:
+        if n in place and all(q in place for q in seq): anims = [a for a in anims if a[0] != place[n]] + [(place[n], tics, [place[q] for q in seq])]
+        else: print("  moving picture not found:", n)
+    order = [q for a in anims for q in a[2]]
+    sky = [tnames.index(n) for n in skies]; sky += [sky[0]] * (3 - len(sky)); skyflat = ntex + fnames.index("F_SKY1")
+    out = bytearray(struct.pack("<4s15i", b"CQA2", PAGE, len(pages), used, len(entries), ntex + 1, len(flats), len(index)  # + 1: the server counts from the lump after F_START
+        , len(table), len(pics), len(anims), sky[0], skyflat, hole, sky[1] | sky[2] << 16, len(order)))
     out += b"".join(struct.pack("<8h", *e, 0) for e in entries)
     out += b"".join(struct.pack("<2i", *i) for i in index) + struct.pack(f"<{len(table)}h", *table) + b"\0" * (len(table) % 2 * 2)
     out += b"".join(struct.pack("<8si", n.encode("latin1"), i) for n, i in pics)
-    out += b"".join(struct.pack("<2i", *a) for a in anims) + lut.tobytes()
+    at = 0
+    for q, tics, seq in anims: out += struct.pack("<4i", q, tics, len(seq), at); at += len(seq)
+    out += struct.pack(f"<{len(order)}i", *order) + lut.tobytes()
     out += b"\0" * (-len(out) % 4096)
     for i, p in enumerate(pages): out += p[:used if i == len(pages) - 1 else PAGE].tobytes()
     open(path, "wb").write(out)

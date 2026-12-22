@@ -301,7 +301,8 @@ static void DrawThings(void) {
 static void DrawSky(void) { /* a cylinder: the picture repeats four times round, horizon at row 100 */
   enum { N = 32 };
   static const float slope[] = {4, .625f, -.17f, -4}, row[] = {.5f, .5f, 127.5f, 127.5f};
-  int pic = AnimatedPic(skytex, (int)now.v.leveltime);
+  int ep = now.v.level >= 1 && now.v.level <= levels.count && !levels.art ? levels.level[now.v.level - 1].episode : 1;
+  int pic = AnimatedPic(skies[ep >= 1 && ep <= 3 ? ep - 1 : 0], (int)now.v.leveltime);
   float w = 1024 / (2 * PI);
   for (int i = 0; i < N; i++) {
     float a0 = 2 * PI * (float)i / N, a1 = 2 * PI * (float)(i + 1) / N, r = 1000;

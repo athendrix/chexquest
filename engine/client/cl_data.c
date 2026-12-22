@@ -5,7 +5,7 @@
 #include "cl.h"
 
 struct geo geo;
-int numpics, numpages, texfirstflat, skytex, skyflat, hole, lastrows;
+int numpics, numpages, texfirstflat, skies[3], skyflat, hole, lastrows;
 pic_t *pics;
 uint8_t *pagedata, *lut;
 static uint8_t *tables;
@@ -13,6 +13,8 @@ static int nsprites, nframes, nnames, nanims, gamenow = -1, levelsof = -1;
 cq_levels levels;
 static const int32_t *spriteindex, *anims;
 static const int16_t *frames;
+static const int32_t *animorder;
+static int16_t *animof; /* picture -> 1 + its animation */
 static const struct named { char name[8]; int32_t pic; } *names;
 
 int LoadGame(int game) {
@@ -30,10 +32,10 @@ int LoadGame(int game) {
   if (game == gamenow) return 1;
   snprintf(path, sizeof path, "assets/cq%d.pics", game + 1);
   int64_t size = vh_asset_size(path);
-  if (size < (int64_t)sizeof h || vh_asset_read_at(path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "CQA1", 4) || h[1] != PAGE) return 0;
-  if (h[2] < 1 || h[2] > 32 || h[3] < 1 || h[3] > PAGE || h[4] < 1 || h[4] > 32767 || h[7] < 0 || h[7] > 1024 || h[8] < 0 || h[8] > 1 << 20 || h[9] < 0 || h[9] > 65535 || h[10] < 0 || h[10] > 1024) return 0;
+  if (size < (int64_t)sizeof h || vh_asset_read_at(path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "CQA2", 4) || h[1] != PAGE) return 0;
+  if (h[2] < 1 || h[2] > 32 || h[3] < 1 || h[3] > PAGE || h[4] < 1 || h[4] > 32767 || h[7] < 0 || h[7] > 1024 || h[8] < 0 || h[8] > 1 << 20 || h[9] < 0 || h[9] > 65535 || h[10] < 0 || h[10] > 1024 || h[15] < 0 || h[15] > 1 << 16) return 0;
   int64_t bytes = (int64_t)PAGE * (PAGE * (h[2] - 1) + h[3]), head = size - bytes;
-  int64_t need = 64 + 16LL * h[4] + 8LL * h[7] + 2LL * (h[8] + (h[8] & 1)) + 12LL * h[9] + 8LL * h[10] + LEVELS * 768;
+  int64_t need = 64 + 16LL * h[4] + 8LL * h[7] + 2LL * (h[8] + (h[8] & 1)) + 12LL * h[9] + 16LL * h[10] + 4LL * h[15] + LEVELS * 768;
   if (head < need) return 0;
   free(tables); free(pagedata);
   gamenow = -1;
@@ -41,17 +43,25 @@ int LoadGame(int game) {
   pagedata = calloc((size_t)h[2], PAGE * PAGE);
   if (!tables || !pagedata || vh_asset_read_at(path, 0, tables, (size_t)head) != head || vh_asset_read_at(path, head, pagedata, (size_t)bytes) != bytes) return 0;
   numpages = h[2]; lastrows = h[3]; numpics = h[4]; texfirstflat = h[5]; nsprites = h[7]; nframes = h[8]; nnames = h[9]; nanims = h[10];
-  skytex = h[11]; skyflat = h[12]; hole = h[13] & 255;
+  skies[0] = h[11]; skies[1] = h[14] & 65535; skies[2] = h[14] >> 16; skyflat = h[12]; hole = h[13] & 255;
   uint8_t *p = tables + 64;
   pics = (pic_t *)p; p += 16 * numpics;
   spriteindex = (const int32_t *)p; p += 8 * nsprites;
   frames = (const int16_t *)p; p += 2 * (nframes + (nframes & 1));
   names = (const struct named *)p; p += 12 * nnames;
-  anims = (const int32_t *)p; p += 8 * nanims;
+  anims = (const int32_t *)p; p += 16 * nanims;
+  animorder = (const int32_t *)p; p += 4 * h[15];
   lut = p;
   for (int i = 0; i < numpics; i++) {
     const pic_t *q = &pics[i];
     if (q->page < 0 || q->page >= numpages || q->x < 0 || q->y < 0 || q->w < 1 || q->h < 1 || q->x + q->w > PAGE || q->y + q->h > PAGE) return 0;
+  }
+  free(animof);
+  if (!(animof = calloc((size_t)numpics, 2))) return 0;
+  for (int i = 0; i < nanims; i++) {
+    const int32_t *a = &anims[4 * i];
+    if (a[0] < 0 || a[0] >= numpics || a[1] < 1 || a[2] < 1 || a[2] > h[15] || a[3] < 0 || a[3] > h[15] - a[2]) return 0;
+    animof[a[0]] = (int16_t)(i + 1);
   }
   gamenow = game;
   geo.nsectors = 0;
@@ -64,10 +74,8 @@ int PicNamed(const char *name) {
   return -1;
 }
 int AnimatedPic(int pic, int tics) {
-  for (int i = 0; i < nanims; i++) {
-    int first = anims[2 * i], n = anims[2 * i + 1];
-    if (n > 0 && pic >= first && pic < first + n) { pic = first + (pic - first + tics / 8) % n; break; }
-  }
+  if (pic < 0 || pic >= numpics) return 0;
+  if (animof[pic]) { const int32_t *a = &anims[4 * (animof[pic] - 1)]; pic = animorder[a[3] + tics / a[1] % a[2]]; }
   return pic >= 0 && pic < numpics ? pic : 0;
 }
 const int16_t *SpriteFrame(int sprite, int frame) {

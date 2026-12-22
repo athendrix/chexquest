@@ -17,7 +17,6 @@
 //	Switches, buttons. Two-state animation. Exits.
 //
 
-#include "../server/sv_ext.h"	// Valhalla
 #include <stdio.h>
 
 #include "i_system.h"
@@ -35,6 +34,11 @@
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+
+// Valhalla
+#include "w_wad.h"
+#include "../server/sv.h"
+#include "../server/sv_ext.h"
 
 
 //
@@ -129,6 +133,29 @@ void P_InitSwitchList(void)
 	    switchlist[slindex++] =
                 R_TextureNumForName(DEH_String(alphSwitchList[i].name2));
 	}
+    }
+
+    // Valhalla: a game may bring more, as pairs of names
+    i = W_CheckNumForName("SWITCHES");
+    if (i >= 0)
+    {
+	const char *pair = W_Borrow(i);
+	int n = W_LumpLength(i) / 16;
+	short found[MAXSWITCHES * 2];
+	int k, count = 0;
+
+	for (k = 0; k < n && slindex + count + 2 < MAXSWITCHES * 2; k++)
+	{
+	    int off = R_CheckTextureNumForName(pair + k * 16);
+	    int on = R_CheckTextureNumForName(pair + k * 16 + 8);
+
+	    if (off <= 0 || on <= 0)
+		continue;
+	    found[count++] = off;
+	    found[count++] = on;
+	}
+	for (k = 0; k < count; k++)
+	    switchlist[slindex++] = found[k];
     }
 
     numswitches = slindex / 2;

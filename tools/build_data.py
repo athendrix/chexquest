@@ -81,7 +81,7 @@ def exe_tables(exe):
     return rules, b"".join(t[:63].ljust(64, b"\0") for t in texts)
 
 def server_lumps(maps, rest):
-    keep = ("TEXTURE1", "TEXTURE2")
+    keep = ("TEXTURE1", "TEXTURE2", "SWITCHES")
     out = [(n, d) for n, d in rest if n in keep]
     names = [n for n, _ in rest]
     a, z = names.index("F_START"), len(names) - 1 - names[::-1].index("F_END")
@@ -128,14 +128,18 @@ def main():
         if len(maps) != 15: die(f"{a.chex3}: expected 15 levels, found {len(maps)}")
         walls = {s[k].upper() for m in maps.values() for s in m.S for k in ("texturetop", "texturebottom", "texturemiddle")} | {n for m in maps.values() for n in m.names}
         floors = {s[k].upper() for m in maps.values() for s in m.C for k in ("texturefloor", "textureceiling")} | {"F_SKY1"}
+        root = lambda want: next(b for n, b in fs.items() if "/" not in n and ipk3.stem(n) == want).decode("latin1")
+        moving, switches = ipk3.moving(root("ANIMDEFS")); walls |= {n for s in switches for n in s} | {q for a in moving for q in (a[0], *a[2])}
+        title = ipk3.level_names(root("LANGUAGE"))
         rest, lost = ipk3.lumps(fs, walls, floors)
+        rest.append(("SWITCHES", b"".join(n.encode("latin1").ljust(8, b"\0")[:8] for s in switches for n in s)))
         for t, w in odd.items(): print(f"  not understood: {t} in {sorted(w)}")
         if lost: print("  pictures not found:", lost)
         write_wad(f"{srv}/cq3.wad", server_lumps({n: m.out for n, m in maps.items()}, rest))
-        names = list(maps); write_levels(a.out, "cq3", 0, [(int(n[1]), int(n[3]), i + 2 if i < 14 else 0, i + 2 if i < 14 else 0, "") for i, n in enumerate(names)])
+        names = list(maps); write_levels(a.out, "cq3", 0, [(int(n[1]), int(n[3]), i + 2 if i < 14 else 0, i + 2 if i < 14 else 0, title.get(n, "")) for i, n in enumerate(names)])
         things, extra = decorate.compile(next(b for n, b in fs.items() if ipk3.stem(n).upper() == "DECORATE").decode("latin1"), rules, lambda t: print("  left out:", t))
         open(f"{srv}/cq3.rul", "wb").write(things)
-        info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics", extra); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
+        info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics", extra, ("SKY1", "SKY2", "CJSKY3A"), moving); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
         for i, (n, m) in enumerate(maps.items()): k, empty = geo.build_map(m, tex, flats, f"{ast}/cq3_{i + 1}.geo"); print(f"  {n}: {k} floor pieces, {empty} without area")
     if a.doom:
         rest = split(base)[1]; maps = {k: m for f in a.doom for k, m in split(read_wad(f))[0].items()}

@@ -49,3 +49,33 @@ def lumps(fs, walls, floors):
     keep = lambda d: [(n, b) for n, b in d.items() if b]
     return ([("PLAYPAL", root["PLAYPAL"]), ("COLORMAP", root["COLORMAP"]), ("PNAMES", pn), ("TEXTURE1", texture_lump(whole)), ("F_START", b"")] + keep(flats) + [("F_END", b""), ("S_START", b"")] + keep(sprites)
             + [("S_END", b"")] + keep(graphics) + keep(group("sounds")) + keep(group("music")) + out), lost
+
+def moving(text):
+    """ANIMDEFS -> ([(picture, tics, [pictures shown in turn])], [(switch off, switch on)])"""
+    import re
+    w = re.sub(r"//[^\n]*", " ", text).split(); anims, switches, i = [], [], 0
+    while i < len(w):
+        k = w[i].lower()
+        if k in ("texture", "flat") and i + 1 < len(w):
+            name, seq, tics, i = w[i + 1].upper(), [], [], i + 2; ranged = False
+            while i + 1 < len(w) and w[i].lower() in ("pic", "range"):
+                if w[i].lower() == "range":
+                    a, b = name, w[i + 1].upper(); ranged = True
+                    if a[:-1] != b[:-1]: break
+                    seq = [a[:-1] + chr(c) for c in range(ord(a[-1]), ord(b[-1]) + 1)]
+                else: seq.append(w[i + 1].upper())
+                i += 2
+                if i < len(w) and w[i].lower() == "tics": tics.append(float(w[i + 1])); i += 2
+                elif i < len(w) and w[i].lower() == "rand": tics.append((float(w[i + 1]) + float(w[i + 2])) / 2); i += 3  # a random wait becomes its middle
+                if i < len(w) and w[i].lower() == "allowdecals": i += 1
+            if seq and tics:
+                t = max(1, round(sum(tics) / len(tics)))
+                for j in range(len(seq) if ranged else 1): anims.append((seq[j] if ranged else name, t, seq[j:] + seq[:j] if ranged else seq))
+        elif k == "switch" and i + 4 < len(w) and w[i + 2].lower() == "on" and w[i + 3].lower() == "pic": switches.append((w[i + 1].upper(), w[i + 4].upper())); i += 5
+        else: i += 1
+    return anims, switches
+
+def level_names(text):
+    """the package's own level names, without a leading "E1M1:" """
+    import re
+    return {m[1].upper(): re.sub(r"^E\dM\d\s*:\s*", "", m[2]) for m in re.finditer(r'HUSTR_(E\dM\d)\s*=\s*"([^"]*)"', text, re.I)}

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include "cl.h"
 
-enum { MAXSFX = 256, TRACKS = 8, UNITS = 200 /* Doom's full-volume distance is one metre here */ };
+enum { MAXSFX = 256, TRACKS = 18, UNITS = 200 /* Doom's full-volume distance is one metre here */ };
 enum { SFX_MOVE = 19, SFX_PICK = 23 }; /* places in engine/doom/sounds.c */
 static int32_t handle[CQ_GAMES][MAXSFX];
 static char music[CQ_GAMES][TRACKS][16];
@@ -71,9 +71,9 @@ void SoundRender(void) {
   vh_listener l = {(float)now.v.x / 65536 / UNITS, 0, (float)-now.v.y / 65536 / UNITS, 0, sinf(a / 2), 0, cosf(a / 2)};
   vh_listener_set(&l);
   int g = now.valid && now.v.state != CQS_TITLE ? LoadedGame() : 0, t = 0;
-  if (now.valid && now.v.state == CQS_LEVEL) t = (now.v.level + 4) % 5 + 1;
-  else if (now.valid && now.v.state == CQS_INTERMISSION) t = 6;
-  else if (now.valid && now.v.state == CQS_FINALE) t = 7;
+  if (now.valid && now.v.state == CQS_LEVEL) t = (now.v.level + 14) % 15 + 1;
+  else if (now.valid && now.v.state == CQS_INTERMISSION) t = 16;
+  else if (now.valid && now.v.state == CQS_FINALE) t = 17;
   if (g < 0 || g >= CQ_GAMES || t >= TRACKS || !music[g][t][0]) { vh_music_stop(0, 300); return; }
   char path[48];
   snprintf(path, sizeof path, "assets/music/%s.opus", music[g][t]);

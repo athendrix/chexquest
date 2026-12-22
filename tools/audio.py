@@ -2,7 +2,7 @@
 soundfont by fluidsynth. Without fluidsynth, ffmpeg or a soundfont the game has no music."""
 import concurrent.futures, hashlib, os, re, shutil, struct, subprocess, tempfile
 
-TRACKS = 8  # title, five levels, end of level, end of game
+TRACKS = 18  # title, fifteen levels (five and five again if a game has only those), end of level, end of game
 
 def sfx_names():
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../engine/doom/sounds.c")).read()
@@ -77,7 +77,9 @@ def build(lumps, out, name, font):
         pcm += b"\0" * (len(pcm) & 1)
         open(os.path.join(sfxdir, f + ".wav"), "wb").write(b"RIFF" + struct.pack("<I4s4sIHHIIHH4sI", 36 + len(pcm), b"WAVE", b"fmt ", 16, 1, 1, rate, rate, 1, 8, b"data", len(pcm)) + pcm)
     music, jobs = [""] * TRACKS, []
-    for i, t in enumerate(["INTRO", "E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "INTER", "VICTOR"]):
+    own = "D_E2M1" in d and "D_E3M1" in d and name == "cq3"
+    level = [f"E{i // 5 + 1 if own else 1}M{i % 5 + 1}" for i in range(15)]
+    for i, t in enumerate(["INTRO", *level, "INTER", "VICTOR"]):
         b = d.get("D_" + t)
         if not b or not font: continue
         try: midi, secs = mus_to_midi(b)
