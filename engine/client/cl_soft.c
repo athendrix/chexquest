@@ -47,7 +47,6 @@ static void Fill(const pt *p, int n, const vertex_t *a, int pass, float fixeddis
   const uint8_t *tex = pagedata + (size_t)a->page * PAGE * PAGE + (size_t)a->ry * PAGE + a->rx;
   int rw = a->rw, rh = a->rh, pw = !(rw & (rw - 1)), ph = !(rh & (rh - 1)), masked = pass >= PASS_MASKED, blend = a->alpha < 255;
   int depthtest = pass >= PASS_SKYDEPTH && pass <= PASS_BLEND, writez = depthtest && pass != PASS_BLEND, tr = a->flags & VF_TRANSLATE;
-  static const uint8_t shift[4] = {0, 16, 48, 80};
   int ln = (a->light >> 4) + cam.extralight;
   float start = (float)(15 - (ln > 15 ? 15 : ln < 0 ? 0 : ln)) * 4;
   int fixedrow = cam.fixedmap > 0 && cam.fixedmap < LEVELS ? cam.fixedmap : a->flags & VF_BRIGHT ? 0 : -1;
@@ -89,7 +88,10 @@ static void Fill(const pt *p, int n, const vertex_t *a, int pass, float fixeddis
         if (ph) tv &= rh - 1; else { tv %= rh; if (tv < 0) tv += rh; }
         int c = tex[tv * PAGE + tu];
         if (masked && c == hole) continue;
-        if (tr && c >= 112 && c < 128) c -= shift[tr];
+        if (tr) { /* player colours, as in cl_gpu.c */
+          int s = c >= 192 && c < 208 ? c - 192 : c >= 240 && c < 247 ? c - 232 : -1;
+          if (s >= 0) c = tr == 1 ? 112 + s : tr == 2 ? 176 + s : 216 + s / 2;
+        }
         if (writez) z[x + i] = zz;
         uint32_t px = colors[c];
         if (blend) {

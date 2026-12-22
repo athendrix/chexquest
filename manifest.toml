@@ -23,6 +23,20 @@ aspect_ratios = ["4:3", "16:9"]
 min_size = [320, 200]
 max_size = [1920, 1080]
 
+[[audio.tracks]]
+id = "music"
+name = "Music"
+kind = "music"
+default_volume = 0.6
+
+[[audio.tracks]]
+id = "sounds"
+name = "Sounds"
+kind = "sfx"
+
+[input]
+rumble = true
+
 [features]
 max_players = 4
 
@@ -52,3 +66,19 @@ type = "int"
 default = 0
 min = 0
 max = 3
+
+[[session.settings]]
+name = "quick_level"
+label = "With the setting above: the level to start on"
+type = "int"
+default = 1
+min = 1
+max = 5
+
+[[session.settings]]
+name = "level_seconds"
+label = "Testing: end every level after this many seconds (0 = off)"
+type = "int"
+default = 0
+min = 0
+max = 3600

@@ -3,6 +3,7 @@
 #ifndef CL_H
 #define CL_H
 #include <math.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include "valhalla.h"
@@ -30,7 +31,7 @@ extern uint8_t *lut;           /* 34 light levels x 256 colours x RGB */
 enum { PAGE = 2048, LEVELS = 34 };
 int LoadGame(int game);        /* 1 = loaded (or already there) */
 int LoadLevelGeo(int game, int level);
-int gamenow_(void);           /* the game whose pictures are loaded */
+int LoadedGame(void);          /* the game whose pictures are loaded, -1 = none */
 int PicNamed(const char *name); /* -1 if missing; remember the answer, this searches */
 int AnimatedPic(int pic, int tics);
 const int16_t *SpriteFrame(int sprite, int frame); /* 8 rotations: +-(pic+1), 0 = none */
@@ -72,5 +73,16 @@ void SoftInit(void);
 void SoftFrame(void);
 void SoftSize(int *w, int *h);
 
-float Sin16(uint16_t a);
+/* ---- sound, menu, controls */
+const uint8_t *ViewSounds(void); /* the newest view's cq_sound records */
+void SoundInit(void);
+void SoundUpdate(void);        /* plays what the newest view reports */
+void SoundRender(void);        /* listener and music */
+void SoundUi(int up);
+extern struct prefs { uint32_t magic; int16_t look, invert, assist, rumble, crosshair, spare[3]; } prefs;
+extern int menuopen, mapopen;
+void PrefsLoad(void);
+void MenuInput(uint32_t buttons, uint32_t hit, int lx, int ly, cq_cmd *c); /* title and pause menus */
+void DrawHud(void);
+extern uint8_t *mapped;        /* lines this player has seen */
 #endif

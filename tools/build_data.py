@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Turn the player's own Chex Quest files into ROM data (nothing here is redistributed).
 
-usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] --out ROMDIR
+usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] [--soundfont FILE.sf2] --out ROMDIR
 """
 import argparse, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import atlas, geo
+import atlas, audio, geo
 
 MAPLUMPS = "THINGS LINEDEFS SIDEDEFS VERTEXES SEGS SSECTORS NODES SECTORS REJECT BLOCKMAP".split()
 NSTATES, NMOBJ, NTEXT = 967, 137, 40
@@ -93,8 +93,10 @@ def main():
     p = argparse.ArgumentParser()
     for a in ("chex", "exe", "out"): p.add_argument("--" + a, required=True)
     p.add_argument("--chex2")
+    p.add_argument("--soundfont", help="an .sf2 file; chex3gzd.sf2 from Chex Quest 3 fits best")
     a = p.parse_args()
     rules, text = exe_tables(a.exe)
+    font = audio.usable_font(a.soundfont)
     srv, ast = os.path.join(a.out, "server"), os.path.join(a.out, "assets")
     os.makedirs(srv, exist_ok=True)
     open(os.path.join(srv, "rules.bin"), "wb").write(rules)
@@ -107,7 +109,7 @@ def main():
         if len(maps) != 5: die(f"{name}: expected levels E1M1 to E1M5, found {list(maps)}")
         write_wad(f"{srv}/{name}.wad", server_lumps(maps, rest))
         info, tex, flats = atlas.build(rest, f"{ast}/{name}.pics")
-        print(f"{name}: {info}")
+        print(f"{name}: {info}; {audio.build(rest, ast, name, font)}")
         for k, m in maps.items():
             n, empty = geo.build({a: b for a, b in m[1:]}, tex, flats, f"{ast}/{name}_{k[3]}.geo")
             print(f"  {k}: {n} floor pieces, {empty} without area")

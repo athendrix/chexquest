@@ -8,3 +8,4 @@ build/
 *.iso
 *.pk3
 *.ipk3
+__pycache__/

@@ -48,7 +48,7 @@ int LoadGame(int game) {
   return 1;
 }
 
-int gamenow_(void) { return gamenow; }
+int LoadedGame(void) { return gamenow; }
 int PicNamed(const char *name) {
   for (int i = 0; i < nnames; i++) if (!strncmp(names[i].name, name, 8) && names[i].pic >= 0 && names[i].pic < numpics) return names[i].pic;
   return -1;

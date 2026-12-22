@@ -10,6 +10,7 @@ struct camera cam;
 static uint8_t *seen;       /* sectors walked this frame */
 static int seensize, anysky;
 static float leveltics;
+uint8_t *mapped;
 
 static vertex_t *Poly(int pass, int n, int pic, int light, int flags, int alpha) {
   static vertex_t spare[1024];
@@ -106,6 +107,7 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
   if (d < 0) d += 2 * PI;
   if (!Visible(hi - d, hi)) return;
 
+  if (mapped) mapped[s->line] = 1;
   const gside_t *side = &now.side[s->side];
   const gline_t *line = &geo.lines[s->line];
   float len = sqrtf(dx * dx + dy * dy), u = s->offset + side->xoff, yoff = side->yoff;

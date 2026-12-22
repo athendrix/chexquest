@@ -5,13 +5,13 @@
 
 struct state now, before;
 float tickfrac;
+extern float aimzoom; /* 0..1 while the left trigger is held (cl_input.c) */
 static uint8_t raw[CQ_VIEW_MAX];
 static int gpu, atlasgame = -1, loadedgen = -1;
 static double clock_ticks;       /* where the picture is, in ticks; follows `ticks` smoothly */
 static uint32_t ticks;
 static uint64_t lastns;
 void InputCommand(cq_cmd *c);
-void DrawHud(void);
 
 VH_EXPORT(valhalla_init) void valhalla_init(void) {
   vh_declare_stack_scratch();
@@ -19,6 +19,8 @@ VH_EXPORT(valhalla_init) void valhalla_init(void) {
   vh_scratch(polys, sizeof polys);
   gpu = vh_gpu_available();
   if (gpu) GpuInit(); else SoftInit();
+  SoundInit();
+  PrefsLoad();
 }
 
 static void Alloc(struct state *s) {
@@ -30,6 +32,8 @@ static void Alloc(struct state *s) {
   memcpy(s->side, geo.sides, (size_t)geo.nsides * sizeof *s->side);
 }
 
+static const uint8_t *viewsounds;
+const uint8_t *ViewSounds(void) { return viewsounds; }
 static void ReadView(void) {
   int n = vh_view_read(raw, sizeof raw);
   if (n < (int)sizeof(cq_view)) return;
@@ -40,7 +44,7 @@ static void ReadView(void) {
   if (v.state != CQS_TITLE && (int)v.generation != loadedgen) {
     loadedgen = (int)v.generation; fresh = 1;
     if (!LoadGame(v.game) || !LoadLevelGeo(v.game, v.level)) { geo.nsectors = 0; vh_log("this level's picture data is missing or damaged"); }
-    else { Alloc(&now); Alloc(&before); }
+    else { Alloc(&now); Alloc(&before); free(mapped); mapped = calloc((size_t)geo.nlines + 1, 1); }
   }
   before.v = now.v; before.valid = now.valid; before.nmobjs = now.nmobjs;
   memcpy(before.mobj, now.mobj, (size_t)now.nmobjs * sizeof *now.mobj);
@@ -66,11 +70,13 @@ static void ReadView(void) {
     if (s.index >= geo.nsides) continue;
     now.side[s.index].top = s.top; now.side[s.index].bottom = s.bottom; now.side[s.index].mid = s.mid;
   }
+  viewsounds = p;
   if (fresh || !before.valid) {
     before.v = now.v; before.nmobjs = 0; before.valid = 1;
     if (geo.nsectors) memcpy(before.sector, now.sector, (size_t)geo.nsectors * sizeof *now.sector);
   }
   ticks++;
+  SoundUpdate();
 }
 
 VH_EXPORT(valhalla_update) void valhalla_update(void) {
@@ -87,14 +93,16 @@ static void PlaceCamera(void) {
   cam.z = ((float)a->viewz + (float)(b->viewz - a->viewz) * tickfrac) / 65536;
   cam.yaw = (float)((double)(a->angle + (uint32_t)(int32_t)((double)(int32_t)(b->angle - a->angle) * tickfrac)) * (2 * 3.14159265358979 / 4294967296.0));
   cam.pitch = ((float)a->pitch + (float)(b->pitch - a->pitch) * tickfrac) * (2 * PI / 65536);
-  cam.tany = .75f; cam.tanx = .75f * (float)screenw / (float)screenh;
+  float zoom = 1 - .25f * aimzoom;
+  cam.tany = .75f * zoom; cam.tanx = cam.tany * (float)screenw / (float)screenh;
   if (cam.tanx > 1.6f) { cam.tany *= 1.6f / cam.tanx; cam.tanx = 1.6f; } /* very wide split-screen strips */
   cam.extralight = b->extralight; cam.fixedmap = b->fixedcolormap;
   /* Doom's palette flashes, as a blend */
   float hurt = b->damagecount ? (float)((b->damagecount + 7) >> 3) / 9 : 0, got = b->bonuscount ? (float)((b->bonuscount + 7) >> 3) / 8 : 0;
   memset(cam.tint, 0, sizeof cam.tint);
-  if (hurt > 0) { cam.tint[1] = 1; cam.tint[3] = (hurt > .8f ? .8f : hurt) * .6f; } /* green: it's slime */
-  else if (got > 0) { cam.tint[0] = .84f; cam.tint[1] = .73f; cam.tint[2] = .27f; cam.tint[3] = (got > .5f ? .5f : got) * .5f; }
+  int suit = b->powers[3];
+  if (hurt > 0 || suit > 4 * 32 || (suit & 8)) { cam.tint[0] = .07f; cam.tint[1] = .93f; cam.tint[2] = .05f; cam.tint[3] = .14f; } /* always green: it's slime */
+  else if (got > 0) { cam.tint[0] = .91f; cam.tint[1] = .8f; cam.tint[2] = .25f; cam.tint[3] = (got > .5f ? .5f : got) * .8f; }
 }
 
 VH_EXPORT(valhalla_render) void valhalla_render(void) {
@@ -118,10 +126,11 @@ VH_EXPORT(valhalla_render) void valhalla_render(void) {
   SceneBegin();
   memset(cam.tint, 0, sizeof cam.tint);
   cam.fixedmap = 0;
-  if (now.valid && now.v.state == CQS_LEVEL && geo.nsectors && now.v.self_mobj) { PlaceCamera(); DrawWorld(); DrawWeapon(); }
+  if (now.valid && now.v.state == CQS_LEVEL && geo.nsectors && now.v.self_mobj) { PlaceCamera(); DrawWorld(); if (now.v.playerstate != 1 || now.v.psp[0].sprite != 0xffff) DrawWeapon(); }
+  SoundRender();
   if (pics) DrawHud();
   if (gpu) {
-    if (pics && atlasgame != gamenow_()) { GpuLoadAtlas(); atlasgame = gamenow_(); }
+    if (pics && atlasgame != LoadedGame()) { GpuLoadAtlas(); atlasgame = LoadedGame(); }
     GpuFrame();
   } else SoftFrame();
 }

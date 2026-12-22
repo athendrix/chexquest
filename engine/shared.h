@@ -19,8 +19,9 @@ typedef struct {
   int16_t turn;         /* binary angle change this tick, + = left */
   int16_t look;         /* pitch change this tick, + = up */
   uint8_t buttons, weapon; /* weapon: 0 = none, else slot 1..8 */
-  uint8_t game, level, skill, pad;
+  uint8_t game, level, skill, menu; /* menu: CQC_ bits */
 } cq_cmd;
+enum { CQC_MENU = 1 /* this player has the menu open */, CQC_QUIT = 2, CQC_RESTART = 4 };
 
 enum { CQS_TITLE = 0, CQS_LEVEL, CQS_INTERMISSION, CQS_FINALE };
 
@@ -28,6 +29,7 @@ typedef struct {
   uint8_t active, health, armor, armortype, weapon, playerstate;
   uint16_t kills, items, secrets;
   int32_t x, y;
+  uint8_t ready, pad[3];
 } cq_mate;
 
 typedef struct {
@@ -45,6 +47,7 @@ typedef struct {
   uint16_t self_mobj;                  /* not drawn in first person */
   char message[64];
   uint16_t totalkills, totalitems, totalsecret;
+  uint8_t more, pad2;                  /* more: another level or game follows */
   cq_mate mates[CQ_PLAYERS];
 } cq_view;
 
@@ -54,7 +57,7 @@ typedef struct {
   uint16_t angle;
   uint8_t frame, flags; /* frame: Doom's frame number, 0x80 = full bright */
 } cq_mobj;
-enum { CQM_SHADOW = 1, CQM_COLOR_SHIFT = 1 /* two bits: player colour */, CQM_PLAYER = 8 };
+enum { CQM_SHADOW = 1, CQM_COLOR_SHIFT = 1 /* two bits: player colour */, CQM_PLAYER = 8, CQM_TARGET = 16 /* a living slime */ };
 
 typedef struct { uint16_t index; int16_t light; int32_t floor, ceiling; uint16_t floorpic, ceilingpic; } cq_sector;
 typedef struct { uint16_t index, top, bottom, mid; } cq_side;
