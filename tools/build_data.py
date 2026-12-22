@@ -98,7 +98,7 @@ def main():
     p = argparse.ArgumentParser()
     for a in ("chex", "exe", "out"): p.add_argument("--" + a, required=True)
     p.add_argument("--chex2")
-    p.add_argument("--doom", help="your DOOM.WAD: adds its level layouts, in Chex Quest's art, as a bonus quest")
+    p.add_argument("--doom", nargs="+", help="your DOOM.WAD (and SIGIL.WAD, SIGIL2.WAD): adds its level layouts, in Chex Quest's art, as a bonus quest")
     p.add_argument("--soundfont", help="an .sf2 file; chex3gzd.sf2 from Chex Quest 3 fits best")
     a = p.parse_args()
     rules, text = exe_tables(a.exe)
@@ -121,8 +121,10 @@ def main():
             n, empty = geo.build({a: b for a, b in m[1:]}, tex, flats, f"{ast}/{name}_{k[3]}.geo")
             print(f"  {k}: {n} floor pieces, {empty} without area")
     if a.doom:
-        rest = split(base)[1]; maps = {k: m for k, m in split(read_wad(a.doom))[0].items()}
-        lv = bonus.levels(maps); tex = [n for n, _ in atlas.textures(rest)]; flats = [n for n, _ in atlas.between(rest, "F_START", "F_END")]
+        rest = split(base)[1]; maps = {k: m for f in a.doom for k, m in split(read_wad(f))[0].items()}
+        tex = [n for n, _ in atlas.textures(rest)]; flats = [n for n, _ in atlas.between(rest, "F_START", "F_END")]
+        maps = {k: [m[0], *bonus.restyle(dict(m[1:]), tex, flats).items()] for k, m in maps.items()}
+        lv = bonus.levels({k: dict(m[1:]) for k, m in maps.items()})
         if not lv: die(f"{a.doom} has no E1M1-style levels")
         write_wad(f"{srv}/cq4.wad", server_lumps({f"E{e}M{m}": maps[f"E{e}M{m}"] for e, m, *_ in lv}, rest))
         write_levels(a.out, "cq4", 1, lv)
