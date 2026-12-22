@@ -14,5 +14,7 @@ gcc -m32 -fsanitize=address,bounds "${objs[@]}" -o build/test/stress -lm -rdynam
 export ASAN_OPTIONS=detect_leaks=0; pids=(); bad=0
 for s in $(seq "$N"); do build/test/stress build/rom "$s" "$T" > "build/test/$s.log" 2>&1 & pids+=($!); done
 for i in "${!pids[@]}"; do wait "${pids[$i]}" || { bad=1; echo "seed $((i + 1)) FAILED"; }; done
-grep -h '^seed' build/test/*.log || true
+for g in "1 5" "2 5" "3 15"; do set -- $g; [ -f "build/rom/server/cq$1.wad" ] || continue
+  build/test/stress build/rom sweep "$1" "$2" > "build/test/sweep$1.log" 2>&1 || { bad=1; echo "sweep $1 FAILED"; }; grep -h '^sweep' "build/test/sweep$1.log" || true; done
+grep -hE '^(seed|levels)' build/test/*.log || true
 exit $bad

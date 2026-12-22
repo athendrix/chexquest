@@ -54,9 +54,9 @@ static player_t levelstart[MAXPLAYERS]; /* what everyone carried in, for startin
 
 fixed_t SV_Pitch(const player_t *p) { return finetangent[FINEANGLES / 4 + (pitch[p - players] >> 3)]; }
 
-/* Doom never removes a player's body, so its monsters keep plain pointers to
- * them. Here players leave: drop every reference before the memory is reused. */
-static void Remove(mobj_t *gone) {
+/* Doom keeps plain pointers to things that may be removed (a barrel, a player who
+ * leaves). P_RemoveMobj calls this so none outlives the memory. */
+void SV_Forget(mobj_t *gone) {
   for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next) {
     if (t->function.acp1 != (actionf_p1)P_MobjThinker) continue;
     mobj_t *m = (mobj_t *)t;
@@ -65,7 +65,6 @@ static void Remove(mobj_t *gone) {
   }
   for (int i = 0; i < numsectors; i++) if (sectors[i].soundtarget == gone) sectors[i].soundtarget = NULL;
   for (int i = 0; i < MAXPLAYERS; i++) if (players[i].attacker == gone) players[i].attacker = NULL;
-  P_RemoveMobj(gone);
 }
 
 /* ---- sounds: the last few, numbered, so a client that skips a view misses none */
@@ -143,7 +142,7 @@ static void Spawn(int n) {
   mapthing_t t = *StartFor(n);
   t.type = (short)(n + 1);
   if (players[n].mo) { /* leave the old body where it fell, up to a limit */
-    if (bodyqueslot >= BODYQUESIZE) Remove(bodyque[bodyqueslot % BODYQUESIZE]);
+    if (bodyqueslot >= BODYQUESIZE) P_RemoveMobj(bodyque[bodyqueslot % BODYQUESIZE]);
     bodyque[bodyqueslot++ % BODYQUESIZE] = players[n].mo;
     players[n].mo->player = NULL;
     players[n].mo->flags &= ~(MF_SOLID | MF_SHOOTABLE);
@@ -217,6 +216,7 @@ static void StartGame(int g, int start, int skill) {
     SV_LoadTextures();
     P_InitSwitchList();
     P_InitPicAnims();
+    SV_LoadExtra(g + 1);
     snprintf(path, sizeof path, "server/cq%d.lev", g + 1);
     memset(&levels, 0, sizeof levels);
     int n = (int)vh_asset_read(path, &levels, sizeof levels);
@@ -368,7 +368,7 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
       if (state == CQS_LEVEL) { netgame = nactive > 0 || netgame; Spawn(i); }
     } else if (!on && playeringame[i]) { /* drop out: the body leaves with them */
       playeringame[i] = false;
-      if (state == CQS_LEVEL && players[i].mo) { players[i].mo->player = NULL; Remove(players[i].mo); }
+      if (state == CQS_LEVEL && players[i].mo) { players[i].mo->player = NULL; P_RemoveMobj(players[i].mo); }
       players[i].mo = NULL;
     }
     nactive += on;

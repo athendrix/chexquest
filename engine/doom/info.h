@@ -1153,7 +1153,10 @@ typedef struct
     int misc2;
 } state_t;
 
-extern state_t	states[NUMSTATES];
+// Valhalla: room after the engine's own tables for one game's extra things (sv_rules.c)
+enum { XSTATES = 512, XMOBJS = 96, XSPRITES = 64 };
+extern int cq_xstates, cq_xmobjs;
+extern state_t	states[NUMSTATES + XSTATES];
 extern const char *sprnames[];
 
 typedef enum {
@@ -1326,6 +1329,9 @@ typedef struct
 
 } mobjinfo_t;
 
-extern mobjinfo_t mobjinfo[NUMMOBJTYPES];
+extern mobjinfo_t mobjinfo[NUMMOBJTYPES + XMOBJS];
+
+int SV_ThingType(int doomednum);	// -1 if there is none
+int SV_Kind(int type);			// the engine's own boss an extra thing stands in for
 
 #endif

@@ -585,6 +585,8 @@ int		iquehead;
 int		iquetail;
 
 
+void SV_Forget (mobj_t* gone);	// sv_main.c
+
 void P_RemoveMobj (mobj_t* mobj)
 {
     if ((mobj->flags & MF_SPECIAL)
@@ -607,6 +609,11 @@ void P_RemoveMobj (mobj_t* mobj)
     // stop any playing sound
     S_StopSound (mobj);
     
+    // Valhalla: whoever was after it must not keep looking at freed memory.
+    // Only things that can be hurt are ever remembered.
+    if (mobj->player || mobj->info->flags & MF_SHOOTABLE)
+	SV_Forget (mobj);
+
     // free block
     P_RemoveThinker ((thinker_t*)mobj);
 }
@@ -652,13 +659,9 @@ void P_RespawnSpecials (void)
     S_StartSound (mo, sfx_itmbk);
 
     // find which type to spawn
-    for (i=0 ; i< NUMMOBJTYPES ; i++)
-    {
-	if (mthing->type == mobjinfo[i].doomednum)
-	    break;
-    }
+    i = SV_ThingType (mthing->type);	// Valhalla
 
-    if (i >= NUMMOBJTYPES)
+    if (i < 0)
     {
         I_Error("P_RespawnSpecials: Failed to find mobj type with doomednum "
                 "%d when respawning thing. This would cause a buffer overrun "
@@ -817,13 +820,11 @@ void P_SpawnMapThing (mapthing_t* mthing)
 	return;
 	
     // find which type to spawn
-    for (i=0 ; i< NUMMOBJTYPES ; i++)
-	if (mthing->type == mobjinfo[i].doomednum)
-	    break;
+    i = SV_ThingType (mthing->type);	// Valhalla
 	
-    if (i==NUMMOBJTYPES && cq_ext)	// Valhalla: things this engine has no rules for
+    if (i<0 && cq_ext)	// Valhalla: things this engine has no rules for
 	return;
-    if (i==NUMMOBJTYPES)
+    if (i<0)
 	I_Error ("P_SpawnMapThing: Unknown type %i at (%i, %i)",
 		 mthing->type,
 		 mthing->x, mthing->y);

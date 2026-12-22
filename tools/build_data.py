@@ -5,7 +5,7 @@ usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] [--sound
 """
 import argparse, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import atlas, audio, bonus, cq3, geo, ipk3
+import atlas, audio, bonus, cq3, decorate, geo, ipk3
 
 MAPLUMPS = "THINGS LINEDEFS SIDEDEFS VERTEXES SEGS SSECTORS NODES SECTORS REJECT BLOCKMAP".split()
 NSTATES, NMOBJ, NTEXT = 967, 137, 40
@@ -133,7 +133,9 @@ def main():
         if lost: print("  pictures not found:", lost)
         write_wad(f"{srv}/cq3.wad", server_lumps({n: m.out for n, m in maps.items()}, rest))
         names = list(maps); write_levels(a.out, "cq3", 0, [(int(n[1]), int(n[3]), i + 2 if i < 14 else 0, i + 2 if i < 14 else 0, "") for i, n in enumerate(names)])
-        info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics"); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
+        things, extra = decorate.compile(next(b for n, b in fs.items() if ipk3.stem(n).upper() == "DECORATE").decode("latin1"), rules, lambda t: print("  left out:", t))
+        open(f"{srv}/cq3.rul", "wb").write(things)
+        info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics", extra); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
         for i, (n, m) in enumerate(maps.items()): k, empty = geo.build_map(m, tex, flats, f"{ast}/cq3_{i + 1}.geo"); print(f"  {n}: {k} floor pieces, {empty} without area")
     if a.doom:
         rest = split(base)[1]; maps = {k: m for f in a.doom for k, m in split(read_wad(f))[0].items()}

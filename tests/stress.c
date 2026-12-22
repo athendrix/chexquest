@@ -18,6 +18,7 @@ static const char *root;
 static int active[4];
 static cq_cmd cmd[4];
 static uint32_t rng;
+static uint64_t visited[8];
 static int views[4], seen[4], joins, leaves, deaths, levels, forced;
 static uint32_t Rand(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 
@@ -38,13 +39,50 @@ void t_publish(int i, const void *d, size_t n) {
   size_t want = sizeof *v + v->nmobjs * sizeof(cq_mobj) + v->nsectors * sizeof(cq_sector) + v->nsides * sizeof(cq_side) + v->nsounds * sizeof(cq_sound);
   if (n != want || n > CQ_VIEW_MAX || v->self != i) { fprintf(stderr, "bad view for %d: %zu, expected %zu\n", i, n, want); abort(); }
   views[i]++; seen[v->state]++;
+  if (v->state == CQS_LEVEL && v->game < 8 && v->level < 64) visited[v->game] |= 1ull << v->level;
 }
 void valhalla_server_init(void);
 void valhalla_server_tick(void);
 
 static void Stalled(int sig) { void *b[32]; (void)sig; backtrace_symbols_fd(b, backtrace(b, 32), 2); _exit(3); }
 
+/* Every level of one game: wake everything, let it fight a tough player, then clean up */
+static int Sweep(int g, int count) {
+  static uint8_t used[NUMSTATES + XSTATES];
+  valhalla_server_init(); active[0] = active[1] = 1;
+  int woken = 0, zorched = 0, extra = 0;
+  for (int l = 1; l <= count; l++) {
+    for (int t = 0; t < 900; t++) {
+      memset(cmd, 0, sizeof cmd);
+      if (t == 2) cmd[0].menu = CQC_QUIT;
+      if (t == 6) { cmd[0].buttons = CQB_START; cmd[0].game = (uint8_t)g; cmd[0].level = (uint8_t)l; cmd[0].skill = 3; }
+      if (t > 8 && gamestate == GS_LEVEL && players[0].mo) {
+        mobj_t *me = players[0].mo; int n = 0;
+        players[0].health = me->health = 100;
+        if (t % 7 == 0) cmd[0].buttons = CQB_USE;
+        for (thinker_t *th = thinkercap.next; th != &thinkercap; th = th->next) {
+          if (th->function.acp1 != (actionf_p1)P_MobjThinker) continue;
+          mobj_t *m = (mobj_t *)th;
+          int at = (int)(m->state - states); if (at < 0 || at >= NUMSTATES + cq_xstates) { fprintf(stderr, "bad state\n"); abort(); }
+          used[at] = 1;
+          if (m->player || !(m->flags & MF_SHOOTABLE) || m->health <= 0) continue;
+          n++;
+          if (t == 20) { m->target = me; m->threshold = 100; if (m->info->seestate) { P_SetMobjState(m, m->info->seestate); woken++; } }
+          else if (t == 60 + n % 200 && m->info->missilestate) P_SetMobjState(m, m->info->missilestate);
+          else if (t == 300 + n % 200 && m->info->meleestate) P_SetMobjState(m, m->info->meleestate);
+          else if (t == 550 + n % 100) P_DamageMobj(m, me, me, 5);
+          else if (t == 700 + n % 100) { P_DamageMobj(m, me, me, n % 3 ? m->health : 20000); zorched++; }
+        }
+      }
+      alarm(5); valhalla_server_tick();
+    }
+  }
+  for (int i = NUMSTATES; i < NUMSTATES + cq_xstates; i++) extra += used[i];
+  printf("sweep game %d: %d/%d levels, %d woken, %d zorched, %d of %d extra states used\n", g + 1, __builtin_popcountll(visited[g]), count, woken, zorched, extra, cq_xstates);
+  return __builtin_popcountll(visited[g]) != count;
+}
 int main(int argc, char **argv) {
+  if (argc == 5) { root = argv[1]; signal(SIGALRM, Stalled); return Sweep(atoi(argv[3]) - 1, atoi(argv[4])); }
   if (argc < 4) return 2;
   root = argv[1]; rng = (uint32_t)atoi(argv[2]) * 2654435761u + 1;
   int ticks = atoi(argv[3]), dead[4] = {0}, gen = -1;
@@ -73,5 +111,6 @@ int main(int argc, char **argv) {
   }
   printf("seed %s: %d ticks, %d joins, %d leaves, %d deaths, %d level changes; views title %d level %d intermission %d finale %d\n",
          argv[2], ticks, joins, leaves, deaths, levels, seen[0], seen[1], seen[2], seen[3]);
+  printf("levels visited:"); for (int g = 0; g < CQ_GAMES; g++) printf(" game %d: %d", g + 1, __builtin_popcountll(visited[g])); puts("");
   return 0;
 }

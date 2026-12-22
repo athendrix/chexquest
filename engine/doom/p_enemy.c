@@ -236,9 +236,9 @@ boolean P_CheckMissileRange (mobj_t* actor)
     }
 	
 
-    if (actor->type == MT_CYBORG
-	|| actor->type == MT_SPIDER
-	|| actor->type == MT_SKULL)
+    if (SV_Kind(actor->type) == MT_CYBORG
+	|| SV_Kind(actor->type) == MT_SPIDER
+	|| SV_Kind(actor->type) == MT_SKULL)
     {
 	dist >>= 1;
     }
@@ -246,7 +246,7 @@ boolean P_CheckMissileRange (mobj_t* actor)
     if (dist > 200)
 	dist = 200;
 		
-    if (actor->type == MT_CYBORG && dist > 160)
+    if (SV_Kind(actor->type) == MT_CYBORG && dist > 160)
 	dist = 160;
 		
     if (P_Random () < dist)
@@ -647,8 +647,8 @@ void A_Look (mobj_t* actor)
 	    break;
 	}
 
-	if (actor->type==MT_SPIDER
-	    || actor->type == MT_CYBORG)
+	if (SV_Kind(actor->type) == MT_SPIDER
+	    || SV_Kind(actor->type) == MT_CYBORG)
 	{
 	    // full volume
 	    S_StartSound (NULL, sound);
@@ -1574,8 +1574,8 @@ void A_Scream (mobj_t* actor)
     }
 
     // Check for bosses.
-    if (actor->type==MT_SPIDER
-	|| actor->type == MT_CYBORG)
+    if (SV_Kind(actor->type) == MT_SPIDER
+	|| SV_Kind(actor->type) == MT_CYBORG)
     {
 	// full volume
 	S_StartSound (NULL, sound);

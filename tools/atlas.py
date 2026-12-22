@@ -122,7 +122,7 @@ class Pack:
         used = max(e[1][2] + e[1][4] for e in self.seen.values() if e[1][0] == len(pages) - 1)
         return pages, used, [(*e[1], l, t) for e, l, t in self.pics]
 
-def build(lumps, path):
+def build(lumps, path, extra=()):
     d = {}
     for n, b in lumps: d[n] = b
     global palette
@@ -153,7 +153,7 @@ def build(lumps, path):
             f, r = ord(n[k]) - 65, ord(n[k + 1]) - 48
             if not (0 <= f < 29 and 0 <= r <= 8): continue
             for rot in (range(8) if r == 0 else [r - 1]): frames[(n[:4], f, rot)] = (i + 1) * (-1 if k == 6 else 1)
-    names = sprite_names(); index, table = [], []
+    names = sprite_names() + list(extra); index, table = [], []
     for s in names:
         fr = [f for (q, f, _) in frames if q == s]; count = max(fr) + 1 if fr else 0
         index.append((len(table) // 8, count))
