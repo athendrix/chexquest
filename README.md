@@ -11,33 +11,62 @@ message text are all read from your files at build time (`.gitignore` blocks the
 
 | part | state |
 |---|---|
-| Server: levels, monsters, items, co-op, drop-in and drop-out | works for Chex Quest 1 and 2 (ten levels) |
-| Rollback netplay | in sync over a simulated 40 ms, 3% loss link |
-| Client | **development map view only**: no 3D view, sound, menus or status bar yet |
-| Twin-stick controls | movement, turning, fire, use and weapon switch reach the server; the pitch is stored but does not aim yet |
-| Chex Quest 3 (v2.0, GZDoom) | not started: needs UDMF, scripts, slopes, 3D floors and polyobjects |
+| Chex Quest 1 and 2 | all ten levels; finishing one leads into the next game |
+| Chex Quest 3 (v2.0, GZDoom) | all 15 levels load with slopes, stacked floors, scripted doors, their own creatures and boss endings. Not done: sliding door panels (the doorways stand open), scripted sounds, scrolling floors, sky portals |
+| Bonus Quest | level layouts from your own DOOM.WAD, SIGIL and SIGIL II in Chex Quest's art, up to 54 levels. **Look through them before children play** |
+| Drawing | WebGPU, with a CPU fallback; adaptive resolution; split-screen |
+| Sound | effects, and music when a soundfont is given |
+| Co-op | up to four, joining and leaving at any time; players can't hurt or block each other unless the setting says so |
+
+Nobody has yet played it from start to finish: testing so far is automatic, plus screenshots.
+It has not been run on a handheld or with a real controller.
+
+## Controls
+
+| control | does |
+|---|---|
+| left stick | move; click to sprint |
+| right stick | look; click to level the view |
+| R2 | zorch |
+| L2 | steady aim |
+| A or X | open doors, press switches |
+| Y, R1 or right / L1 or left | next / previous zorcher |
+| Select or up | map |
+| Start | menu |
 
 ## Build
 
-Needs wasi-sdk 25+ and a Valhalla checkout with its CLI built.
+Needs wasi-sdk 25+, a Valhalla checkout with its CLI built, and Python 3 with NumPy. Music also needs
+`fluidsynth` and `ffmpeg`.
 
 ```bash
-python3 tools/build_data.py --chex CHEX.WAD --exe CHEX.EXE --chex2 CHEX2.WAD --out build/rom
-WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=../valhalla ./build.sh     # build/chexquest.hall
+python3 tools/build_data.py --chex CHEX.WAD --exe CHEX.EXE --chex2 CHEX2.WAD --chex3 chex3gzd.ipk3 \
+  --doom DOOM.WAD SIGIL.WAD SIGIL2.WAD --soundfont chex3gzd.sf2 --out build/rom
 ```
 
-Both games' files are on the Chex Quest CD and in the Chex Quest 2 install. `build/chexquest.hall` contains your
-game data: keep it to yourself.
+```bash
+WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=../valhalla ./build.sh
+```
+
+Only `--chex`, `--exe` and `--out` are required; leave out what you don't have. `build/chexquest.hall`
+contains your game data: keep it to yourself.
 
 ## Test
 
 ```bash
-valhalla run build/chexquest.hall --players 4 --set quick_start=1 --demo --frames 3000
+tests/run.sh 6000 6
+```
+
+```bash
 valhalla check build/chexquest.hall
 ```
 
-`quick_start=1` (or 2) skips the title. Without it a run idles on the title screen and proves nothing.
-`valhalla play` ticks at 60 Hz whatever the manifest says; the launcher uses the ROM's 35 Hz.
+`tests/run.sh` runs the server natively under sanitizers (needs 32-bit gcc): random players joining, leaving and
+sending nonsense, then a sweep that wakes and zorches everything in each Chex Quest level and beats every scripted
+boss. To look at one level, use `valhalla run` with `--set quick_start=3 --set quick_level=6`.
+
+When an online guest's program quits without saying goodbye, the host pauses for about ten seconds until the console
+gives up on the connection. Valhalla's own minimal example does the same, so it isn't fixed here.
 
 ## Layout
 
@@ -48,7 +77,8 @@ valhalla check build/chexquest.hall
 | `engine/server` | game flow, seats, input, views, rule tables |
 | `engine/client` | the client (one per seat) |
 | `engine/shared.h` | commands and views, server to client and back |
-| `tools/build_data.py` | your files to ROM data |
+| `tools/build_data.py` | your files to ROM data; the other scripts there each handle one kind |
+| `tests` | the native stress test |
 
 ## Notes
 
