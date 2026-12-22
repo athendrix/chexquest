@@ -89,9 +89,9 @@ int LoadLevelGeo(int game, int level) {
   struct geo g;
   memcpy(&g, geobuf + 4, 36);
   int64_t need = 40;
-  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints}, sizes[] = {40, 12, 12, 28, 20, 40, 8};
-  void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points};
-  for (int i = 0; i < 7; i++) {
+  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints, g.nstacks}, sizes[] = {40, 12, 12, 28, 20, 40, 8, 16};
+  void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points, (void **)&g.stacks};
+  for (int i = 0; i < 8; i++) {
     if (counts[i] < 0 || counts[i] > 1 << 20) return 0;
     *out[i] = geobuf + need;
     need += (int64_t)counts[i] * sizes[i];
@@ -107,7 +107,16 @@ int LoadLevelGeo(int game, int level) {
     uint32_t c = g.nodes[i].child[k];
     if (c & 0x80000000u ? (c & 0x7fffffff) >= (uint32_t)g.nsubs : c >= (uint32_t)i) return 0;
   }
+  for (int i = 0; i < g.nstacks; i++) {
+    const gstack_t *k = &g.stacks[i];
+    if (k->target < (i ? k[-1].target : 0) || k->target >= g.nsectors || k->control < 0 || k->control >= g.nsectors) return 0;
+  }
+  static int *first;
+  free(first);
+  if (!(first = malloc(((size_t)g.nsectors + 1) * sizeof *first))) return 0;
+  for (int i = 0, k = 0; i <= g.nsectors; i++) { while (k < g.nstacks && g.stacks[k].target < i) k++; first[i] = k; }
+  g.firststack = first;
   geo = g;
   return 1;
 }
-_Static_assert(sizeof(gsector_t) == 40 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 40 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");
+_Static_assert(sizeof(gsector_t) == 40 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 40 && sizeof(gstack_t) == 16 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");

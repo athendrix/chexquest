@@ -20,9 +20,11 @@ typedef struct { float x1, y1, x2, y2, offset; uint16_t side, back, line, dir; }
 typedef struct { int32_t sector, firstseg, nsegs, firstpoint, npoints; } gsub_t;
 typedef struct { float x, y, dx, dy; int16_t box[2][4]; uint32_t child[2]; } gnode_t;
 typedef struct { float x, y; } gpoint_t;
+typedef struct { int32_t target, control; uint16_t alpha, flags, pic, type; } gstack_t; /* a slab in sector `target`, from the floor to the ceiling of `control` */
 extern struct geo {
-  int nsectors, nsides, nlines, nsegs, nsubs, nnodes, npoints, nverts, pad;
-  gsector_t *sectors; gside_t *sides; gline_t *lines; gseg_t *segs; gsub_t *subs; gnode_t *nodes; gpoint_t *points;
+  int nsectors, nsides, nlines, nsegs, nsubs, nnodes, npoints, nverts, nstacks;
+  gsector_t *sectors; gside_t *sides; gline_t *lines; gseg_t *segs; gsub_t *subs; gnode_t *nodes; gpoint_t *points; gstack_t *stacks;
+  int *firststack; /* nsectors + 1 of them: slabs are sorted by sector */
 } geo;
 extern int numpics, numpages, texfirstflat, skytex, skyflat, hole, lastrows;
 extern pic_t *pics;

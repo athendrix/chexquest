@@ -89,6 +89,21 @@ static heights_t Heights(int i) {
 #define FLOORAT(h, x, y) ((h).f + (h).fk + (h).fa * (x) + (h).fb * (y))
 #define CEILAT(h, x, y) ((h).c + (h).ck + (h).ca * (x) + (h).cb * (y))
 
+/* ---- slabs: bridges, ledges and tabletops. A slab also shades what is below it. */
+#define SLABS(i, sector) for (int i = geo.firststack[sector]; i < geo.firststack[(sector) + 1]; i++)
+static int LightAt(int sector, float x, float y, float z) {
+  int light = now.sector[sector].light;
+  float best = 1e9f;
+  SLABS(i, sector) {
+    const gstack_t *k = &geo.stacks[i];
+    if (k->flags & 1 || !k->alpha) continue; /* casts no shade */
+    heights_t h = Heights(k->control);
+    float top = CEILAT(h, x, y);
+    if (top > z + .5f && top < best) { best = top; light = h.s->light; }
+  }
+  return light;
+}
+
 static void Wall(int pass, const gseg_t *s, int pic, float b1, float t1, float b2, float t2, float textop, float u, float len, int light, int alpha) {
   if (t1 <= b1 && t2 <= b2) return;
   vertex_t *v = Poly(pass, 4, pic, light, 0, alpha);
@@ -96,6 +111,44 @@ static void Wall(int pass, const gseg_t *s, int pic, float b1, float t1, float b
   Put(&v[1], s->x2, s->y2, t2, u + len, textop - t2);
   Put(&v[2], s->x2, s->y2, b2, u + len, textop - b2);
   Put(&v[3], s->x1, s->y1, b1, u, textop - b1);
+}
+/* an opaque wall of `sector`, cut where a slab changes the light */
+static void LitWall(const gseg_t *s, int sector, int pic, float b1, float t1, float b2, float t2, float textop, float u, float len, int contrast) {
+  float mx = (s->x1 + s->x2) / 2, my = (s->y1 + s->y2) / 2;
+  for (int guard = 0; guard < 8; guard++) {
+    float cut1 = b1, cut2 = b2, mid = (t1 + t2) / 2, next = -1e9f;
+    SLABS(i, sector) {
+      const gstack_t *k = &geo.stacks[i];
+      if (k->flags & 1 || !k->alpha) continue;
+      heights_t h = Heights(k->control);
+      float top = CEILAT(h, mx, my);
+      if (top < mid - .6f && top > next) { next = top; cut1 = CEILAT(h, s->x1, s->y1); cut2 = CEILAT(h, s->x2, s->y2); }
+    }
+    if (cut1 < b1) cut1 = b1;
+    if (cut2 < b2) cut2 = b2;
+    if (cut1 > t1) cut1 = t1;
+    if (cut2 > t2) cut2 = t2;
+    Wall(PASS_OPAQUE, s, pic, cut1, t1, cut2, t2, textop, u, len, LightAt(sector, mx, my, (mid + (cut1 + cut2) / 2) / 2) + contrast, 255);
+    t1 = cut1; t2 = cut2;
+    if (t1 <= b1 && t2 <= b2) return;
+  }
+}
+/* the edges of the neighbour's slabs, as seen from sector `here` */
+static void SlabEdges(const gseg_t *s, int here, int there, float f1, float c1, float f2, float c2, float u, float len, int contrast) {
+  SLABS(i, there) {
+    const gstack_t *k = &geo.stacks[i];
+    int shared = 0;
+    SLABS(j, here) shared |= geo.stacks[j].control == k->control;
+    if (shared || !k->pic || !k->alpha) continue;
+    heights_t h = Heights(k->control);
+    float b1 = FLOORAT(h, s->x1, s->y1), b2 = FLOORAT(h, s->x2, s->y2), t1 = CEILAT(h, s->x1, s->y1), t2 = CEILAT(h, s->x2, s->y2);
+    if (b1 < f1) b1 = f1;
+    if (b2 < f2) b2 = f2;
+    if (t1 > c1) t1 = c1;
+    if (t2 > c2) t2 = c2;
+    Wall(k->alpha < 255 ? PASS_BLEND : PASS_OPAQUE, s, AnimatedPic(k->pic, (int)now.v.leveltime), b1, t1, b2, t2, h.c, u, len,
+         LightAt(here, (s->x1 + s->x2) / 2, (s->y1 + s->y2) / 2, (b1 + b2 + t1 + t2) / 4) + contrast, k->alpha);
+  }
 }
 enum { DONTPEGTOP = 8, DONTPEGBOTTOM = 16 };
 
@@ -111,8 +164,8 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
   const gside_t *side = &now.side[s->side];
   const gline_t *line = &geo.lines[s->line];
   float len = sqrtf(dx * dx + dy * dy), u = s->offset + side->xoff, yoff = side->yoff;
-  int light = f->s->light;
-  if (dy == 0) light -= 16; else if (dx == 0) light += 16; /* Doom's fake contrast */
+  int light = f->s->light, here = (int)(f->s - now.sector), contrast = dy == 0 ? -16 : dx == 0 ? 16 : 0;
+  light += contrast; /* Doom's fake contrast */
   if (line->special == 48) u += leveltics;
   float f1 = FLOORAT(*f, s->x1, s->y1), f2 = FLOORAT(*f, s->x2, s->y2), c1 = CEILAT(*f, s->x1, s->y1), c2 = CEILAT(*f, s->x2, s->y2);
   int tics = (int)now.v.leveltime, solid = 0;
@@ -120,7 +173,7 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
   if (s->back == 0xffff) {
     if (side->mid) {
       int pic = AnimatedPic(side->mid, tics);
-      Wall(PASS_OPAQUE, s, pic, f1, c1, f2, c2, (line->flags & DONTPEGBOTTOM ? f->f + pics[pic].h : f->c) + yoff, u, len, light, 255);
+      LitWall(s, here, pic, f1, c1, f2, c2, (line->flags & DONTPEGBOTTOM ? f->f + pics[pic].h : f->c) + yoff, u, len, contrast);
     }
     solid = 1;
   } else {
@@ -132,14 +185,15 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
       else if (side->top) {
         int pic = AnimatedPic(side->top, tics);
         float lo1 = bc1 > f1 ? bc1 : f1, lo2 = bc2 > f2 ? bc2 : f2;
-        Wall(PASS_OPAQUE, s, pic, lo1, c1, lo2, c2, (line->flags & DONTPEGTOP ? f->c : b.c + pics[pic].h) + yoff, u, len, light, 255);
+        LitWall(s, here, pic, lo1, c1, lo2, c2, (line->flags & DONTPEGTOP ? f->c : b.c + pics[pic].h) + yoff, u, len, contrast);
       }
     }
     if ((bf1 > f1 || bf2 > f2) && side->bottom) {
       int pic = AnimatedPic(side->bottom, tics);
       float hi1 = bf1 < c1 ? bf1 : c1, hi2 = bf2 < c2 ? bf2 : c2;
-      Wall(PASS_OPAQUE, s, pic, f1, hi1, f2, hi2, (line->flags & DONTPEGBOTTOM ? f->c : b.f) + yoff, u, len, light, 255);
+      LitWall(s, here, pic, f1, hi1, f2, hi2, (line->flags & DONTPEGBOTTOM ? f->c : b.f) + yoff, u, len, contrast);
     }
+    SlabEdges(s, here, now.side[s->back].sector, f1, c1, f2, c2, u, len, contrast);
     if (side->mid) { /* a see-through middle hangs once, it never repeats up the wall */
       int pic = AnimatedPic(side->mid, tics);
       float h = pics[pic].h, top = (line->flags & DONTPEGBOTTOM ? (f->f > b.f ? f->f : b.f) + h : (f->c < b.c ? f->c : b.c)) + yoff;
@@ -155,10 +209,10 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
   if (solid) { HideRange(hi - d, hi); HideRange(hi - d + 2 * PI, hi + 2 * PI); }
 }
 
-static void Flat(const gsub_t *s, int pic, float h, float a, float b, int light) {
+static void Flat(const gsub_t *s, int pic, float h, float a, float b, int light, int alpha) {
   int sky = pic == skyflat;
   if (sky) anysky = 1;
-  vertex_t *v = Poly(sky ? PASS_SKYDEPTH : PASS_OPAQUE, s->npoints, sky ? 0 : AnimatedPic(pic, (int)now.v.leveltime), light, 0, 255);
+  vertex_t *v = Poly(sky ? PASS_SKYDEPTH : alpha < 255 ? PASS_BLEND : PASS_OPAQUE, s->npoints, sky ? 0 : AnimatedPic(pic, (int)now.v.leveltime), light, 0, alpha);
   for (int i = 0; i < s->npoints; i++) {
     const gpoint_t *p = &geo.points[s->firstpoint + i];
     Put(&v[i], p->x, p->y, h + a * p->x + b * p->y, p->x, -p->y);
@@ -168,8 +222,22 @@ static void DrawSubsector(const gsub_t *s) {
   heights_t h = Heights(s->sector);
   seen[s->sector] = 1;
   if (s->npoints > 2) {
-    if (cam.z > FLOORAT(h, cam.x, cam.y)) Flat(s, h.s->floorpic, h.f + h.fk, h.fa, h.fb, h.s->light);
-    if (cam.z < CEILAT(h, cam.x, cam.y)) Flat(s, h.s->ceilingpic, h.c + h.ck, h.ca, h.cb, h.s->light);
+    if (cam.z > FLOORAT(h, cam.x, cam.y)) {
+      const gpoint_t *p = &geo.points[s->firstpoint];
+      int light = geo.firststack[s->sector] < geo.firststack[s->sector + 1] ? LightAt(s->sector, p->x, p->y, FLOORAT(h, p->x, p->y)) : h.s->light;
+      Flat(s, h.s->floorpic, h.f + h.fk, h.fa, h.fb, light, 255);
+    }
+    if (cam.z < CEILAT(h, cam.x, cam.y)) Flat(s, h.s->ceilingpic, h.c + h.ck, h.ca, h.cb, h.s->light, 255);
+    SLABS(i, s->sector) {
+      const gstack_t *k = &geo.stacks[i];
+      if (!k->alpha) continue;
+      heights_t c = Heights(k->control);
+      const gpoint_t *p = &geo.points[s->firstpoint];
+      if (cam.z > CEILAT(c, cam.x, cam.y) && c.s->ceilingpic != skyflat)
+        Flat(s, c.s->ceilingpic, c.c + c.ck, c.ca, c.cb, LightAt(s->sector, p->x, p->y, CEILAT(c, p->x, p->y)), k->alpha);
+      if (cam.z < FLOORAT(c, cam.x, cam.y) && c.s->floorpic != skyflat)
+        Flat(s, c.s->floorpic, c.f + c.fk, c.fa, c.fb, LightAt(s->sector, p->x, p->y, FLOORAT(c, p->x, p->y)), k->alpha);
+    }
   }
   for (int i = 0; i < s->nsegs; i++) DrawSeg(&geo.segs[s->firstseg + i], &h);
 }
@@ -221,7 +289,7 @@ static void DrawThings(void) {
     int flags = (m->flags >> CQM_COLOR_SHIFT) & VF_TRANSLATE, pass = PASS_MASKED, alpha = 255;
     if (m->frame & 0x80) flags |= VF_BRIGHT;
     if (m->flags & CQM_SHADOW) { pass = PASS_BLEND; alpha = 90; }
-    vertex_t *v = Poly(pass, 4, pic, now.sector[sector].light, flags, alpha);
+    vertex_t *v = Poly(pass, 4, pic, LightAt(sector, x, y, z), flags, alpha);
     float u0 = flip ? p->w - .001f : 0, u1 = flip ? -.001f : p->w;
     Put(&v[0], x + rx * left, y + ry * left, top, u0, 0);
     Put(&v[1], x + rx * right, y + ry * right, top, u1, 0);
