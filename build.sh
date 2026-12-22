@@ -27,8 +27,20 @@ if [[ -d build/rom/server ]]; then
   printf 'Simulation: Chocolate Doom 3.1.0, commit 35fb1372, https://github.com/chocolate-doom/chocolate-doom\nBuild here with: WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=. ./build.sh\n' > build/source/UPSTREAM.txt
   if find build/source -type f | grep -iE '\.(wad|exe|hall|rune|opus|wav|pics|geo|snd|lev|rul|bin|png|sf2|ipk3|acs|wasm)$'; then echo "game data in the source folder" >&2; exit 1; fi
   VH="${VALHALLA:-$VALHALLA_ROOT/target/release/valhalla}"
-  "$VH" pack build/rom --server build/server.wasm --client build/client.wasm --source build/source \
-    --license-file LICENSES/GPL-2.0-or-later.txt --license-file LICENSES/LicenseRef-Own-Game-Files.txt -o build/plain.hall
+  # Two parts. The base holds the engine and Chex Quest 1 to 3 and may be passed on. The Bonus Quest (cq4, levels from
+  # DOOM.WAD, SIGIL ...) is a layer of its own that Valhalla only gives to family. Nothing of it may reach the base.
+  rm -rf build/base build/bonus; mkdir -p build/base build/bonus/server build/bonus/assets
+  cp -rl build/rom/. build/base/; rm -f build/base/server/cq4* build/base/assets/cq4*
+  if find build/base -name '*cq4*' | grep .; then echo "bonus levels in the base" >&2; exit 1; fi
+  "$VH" pack build/base --server build/server.wasm --client build/client.wasm --source build/source \
+    --license-file LICENSES/GPL-2.0-or-later.txt --license-file LICENSES/LicenseRef-Redistributable-Chex-Quest-Freeware.txt -o build/plain.hall
   "$VH" rune bundle build/plain.hall -o build/chexquest.hall
-  rm -f build/plain.hall build/plain.source.rune
+  rm -f build/chexquest-family.hall
+  if [[ -f build/rom/server/cq4.wad ]]; then
+    cp -l build/rom/server/cq4* build/bonus/server/; cp -l build/rom/assets/cq4* build/bonus/assets/
+    "$VH" rune build build/bonus --parent build/plain.hall --name "Chex Quest + Bonus Quest" \
+      --license LicenseRef-Own-Game-Files --license-file LICENSES/LicenseRef-Own-Game-Files.txt -o build/bonus.rune
+    "$VH" rune bundle build/plain.hall build/bonus.rune -o build/chexquest-family.hall
+  fi
+  rm -f build/plain.hall build/plain.source.rune build/bonus.rune
 fi

@@ -48,15 +48,18 @@ python3 tools/build_data.py --chex CHEX.WAD --exe CHEX.EXE --chex2 CHEX2.WAD --c
 WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=../valhalla ./build.sh
 ```
 
-Only `--chex`, `--exe` and `--out` are required; leave out what you don't have. `build/chexquest.hall`
-contains your game data: keep it to yourself.
+Only `--chex`, `--exe` and `--out` are required; leave out what you don't have.
 
-## Licence
+## Licence and sharing
 
-The code is GPL-2.0-or-later. A built `.hall` carries its complete source inside: get it out with
-`valhalla rune source build/chexquest.hall -o DIR`. The game files in it are **not** GPL, so the ROM is marked
-`GPL-2.0-or-later AND LicenseRef-Own-Game-Files`, which stops Valhalla offering it to others by itself. To share the
-port with someone, point them at this repository; they build it from their own files.
+| file | holds | may be shared |
+|---|---|---|
+| `build/chexquest.hall` | engine, its source, Chex Quest 1 to 3 | yes, free of charge: the games are treated as freeware |
+| `build/chexquest-family.hall` | the same, plus the Bonus Quest from your DOOM.WAD, SIGIL and SIGIL II | **family only** |
+
+The code is GPL-2.0-or-later, and both files carry its complete source: get it out with
+`valhalla rune source build/chexquest.hall -o DIR`. The game files are not GPL. The Bonus Quest is a layer of its own,
+marked closed, so Valhalla offers the base to anyone but gives the Bonus Quest only to family.
 
 ## Test
 

@@ -1,0 +1,10 @@
+The Chex Quest game files in this ROM (levels, pictures, sounds, music, rule tables and message text) were converted
+from Chex Quest, Chex Quest 2 and Chex Quest 3. Those games were given away free of charge and are generally treated
+as freeware. The person who built this ROM passes them on, free of charge, on that understanding. The games came
+without a written licence, so this note is not one from their owners.
+
+The game files belong to their respective owners and are not covered by the GNU General Public License. Do not sell
+them. "Chex" and "Chex Quest" are trademarks of their owner, who has not made or endorsed this port.
+
+The program code is separate from them: it is under the GNU General Public License, version 2 or later, and its
+complete source travels with this ROM.
