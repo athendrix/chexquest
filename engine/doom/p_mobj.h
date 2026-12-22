@@ -276,6 +276,10 @@ typedef struct mobj_s
 
     // Thing being chased/attacked for tracers.
     struct mobj_s*	tracer;	
+
+    // Valhalla: names this object to the clients, for interpolation
+    unsigned short	cq_id;
+
     
 } mobj_t;
 

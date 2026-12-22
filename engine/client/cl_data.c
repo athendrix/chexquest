@@ -1,0 +1,103 @@
+/* Loads the picture atlas and level geometry. The files are built from the player's
+ * own WADs, and sizes are checked before anything is indexed. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "cl.h"
+
+struct geo geo;
+int numpics, numpages, texfirstflat, skytex, skyflat, hole, lastrows;
+pic_t *pics;
+uint8_t *pagedata, *lut;
+static uint8_t *tables;
+static int nsprites, nframes, nnames, nanims, gamenow = -1;
+static const int32_t *spriteindex, *anims;
+static const int16_t *frames;
+static const struct named { char name[8]; int32_t pic; } *names;
+
+int LoadGame(int game) {
+  char path[32];
+  int32_t h[16];
+  if (game == gamenow) return 1;
+  snprintf(path, sizeof path, "assets/cq%d.pics", game + 1);
+  int64_t size = vh_asset_size(path);
+  if (size < (int64_t)sizeof h || vh_asset_read_at(path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "CQA1", 4) || h[1] != PAGE) return 0;
+  if (h[2] < 1 || h[2] > 32 || h[3] < 1 || h[3] > PAGE || h[4] < 1 || h[4] > 32767 || h[7] < 0 || h[7] > 1024 || h[8] < 0 || h[8] > 1 << 20 || h[9] < 0 || h[9] > 65535 || h[10] < 0 || h[10] > 1024) return 0;
+  int64_t bytes = (int64_t)PAGE * (PAGE * (h[2] - 1) + h[3]), head = size - bytes;
+  int64_t need = 64 + 16LL * h[4] + 8LL * h[7] + 2LL * (h[8] + (h[8] & 1)) + 12LL * h[9] + 8LL * h[10] + LEVELS * 768;
+  if (head < need) return 0;
+  free(tables); free(pagedata);
+  gamenow = -1;
+  tables = malloc((size_t)head);
+  pagedata = calloc((size_t)h[2], PAGE * PAGE);
+  if (!tables || !pagedata || vh_asset_read_at(path, 0, tables, (size_t)head) != head || vh_asset_read_at(path, head, pagedata, (size_t)bytes) != bytes) return 0;
+  numpages = h[2]; lastrows = h[3]; numpics = h[4]; texfirstflat = h[5]; nsprites = h[7]; nframes = h[8]; nnames = h[9]; nanims = h[10];
+  skytex = h[11]; skyflat = h[12]; hole = h[13] & 255;
+  uint8_t *p = tables + 64;
+  pics = (pic_t *)p; p += 16 * numpics;
+  spriteindex = (const int32_t *)p; p += 8 * nsprites;
+  frames = (const int16_t *)p; p += 2 * (nframes + (nframes & 1));
+  names = (const struct named *)p; p += 12 * nnames;
+  anims = (const int32_t *)p; p += 8 * nanims;
+  lut = p;
+  for (int i = 0; i < numpics; i++) {
+    const pic_t *q = &pics[i];
+    if (q->page < 0 || q->page >= numpages || q->x < 0 || q->y < 0 || q->w < 1 || q->h < 1 || q->x + q->w > PAGE || q->y + q->h > PAGE) return 0;
+  }
+  gamenow = game;
+  geo.nsectors = 0;
+  return 1;
+}
+
+int gamenow_(void) { return gamenow; }
+int PicNamed(const char *name) {
+  for (int i = 0; i < nnames; i++) if (!strncmp(names[i].name, name, 8) && names[i].pic >= 0 && names[i].pic < numpics) return names[i].pic;
+  return -1;
+}
+int AnimatedPic(int pic, int tics) {
+  for (int i = 0; i < nanims; i++) {
+    int first = anims[2 * i], n = anims[2 * i + 1];
+    if (n > 0 && pic >= first && pic < first + n) { pic = first + (pic - first + tics / 8) % n; break; }
+  }
+  return pic >= 0 && pic < numpics ? pic : 0;
+}
+const int16_t *SpriteFrame(int sprite, int frame) {
+  if (sprite < 0 || sprite >= nsprites || frame < 0 || frame >= spriteindex[2 * sprite + 1]) return NULL;
+  int at = (spriteindex[2 * sprite] + frame) * 8;
+  return at >= 0 && at + 8 <= nframes ? &frames[at] : NULL;
+}
+
+static uint8_t *geobuf;
+int LoadLevelGeo(int game, int level) {
+  char path[32];
+  snprintf(path, sizeof path, "assets/cq%d_%d.geo", game + 1, level);
+  int64_t size = vh_asset_size(path);
+  if (size < 40 || size > 64 << 20) return 0;
+  free(geobuf);
+  geobuf = malloc((size_t)size);
+  geo.nsectors = 0;
+  if (!geobuf || vh_asset_read_at(path, 0, geobuf, (size_t)size) != size || memcmp(geobuf, "CQG1", 4)) return 0;
+  struct geo g;
+  memcpy(&g, geobuf + 4, 36);
+  int64_t need = 40;
+  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints}, sizes[] = {32, 12, 12, 28, 20, 32, 8};
+  void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points};
+  for (int i = 0; i < 7; i++) {
+    if (counts[i] < 0 || counts[i] > 1 << 20) return 0;
+    *out[i] = geobuf + need;
+    need += (int64_t)counts[i] * sizes[i];
+  }
+  if (need > size || g.nsectors < 1 || g.nsubs < 1) return 0;
+  for (int i = 0; i < g.nsides; i++) if (g.sides[i].sector >= g.nsectors) return 0;
+  for (int i = 0; i < g.nsegs; i++) if (g.segs[i].side >= g.nsides || (g.segs[i].back != 0xffff && g.segs[i].back >= g.nsides) || g.segs[i].line >= g.nlines) return 0;
+  for (int i = 0; i < g.nsubs; i++) {
+    const gsub_t *s = &g.subs[i];
+    if (s->sector < 0 || s->sector >= g.nsectors || s->firstseg < 0 || s->nsegs < 0 || s->firstseg > g.nsegs - s->nsegs || s->firstpoint < 0 || s->npoints < 0 || s->npoints > 1000 || s->firstpoint > g.npoints - s->npoints) return 0;
+  }
+  for (int i = 0; i < g.nnodes; i++) for (int k = 0; k < 2; k++) { /* children come first, so walks always end */
+    uint32_t c = g.nodes[i].child[k];
+    if (c & 0x80000000u ? (c & 0x7fffffff) >= (uint32_t)g.nsubs : c >= (uint32_t)i) return 0;
+  }
+  geo = g;
+  return 1;
+}
+_Static_assert(sizeof(gsector_t) == 32 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 32 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");

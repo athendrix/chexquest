@@ -4,6 +4,8 @@
 usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] --out ROMDIR
 """
 import argparse, os, re, struct, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atlas, geo
 
 MAPLUMPS = "THINGS LINEDEFS SIDEDEFS VERTEXES SEGS SSECTORS NODES SECTORS REJECT BLOCKMAP".split()
 NSTATES, NMOBJ, NTEXT = 967, 137, 40
@@ -104,7 +106,10 @@ def main():
         maps = {m: maps[m] for m in sorted(maps) if re.fullmatch(r"E1M[1-5]", m)}  # the rest are Doom's, left on the CD
         if len(maps) != 5: die(f"{name}: expected levels E1M1 to E1M5, found {list(maps)}")
         write_wad(f"{srv}/{name}.wad", server_lumps(maps, rest))
-        write_wad(f"{ast}/{name}.wad", [l for m in maps.values() for l in m] + rest)
-        print(f"{name}: {len(maps)} levels, {len(rest)} other lumps")
+        info, tex, flats = atlas.build(rest, f"{ast}/{name}.pics")
+        print(f"{name}: {info}")
+        for k, m in maps.items():
+            n, empty = geo.build({a: b for a, b in m[1:]}, tex, flats, f"{ast}/{name}_{k[3]}.geo")
+            print(f"  {k}: {n} floor pieces, {empty} without area")
 
 main()

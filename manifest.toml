@@ -8,13 +8,20 @@ description = "The Chex Quest games, with drop-in co-op for up to four players."
 
 [requirements]
 memory_max_mb = 64
-graphics = "fb2d"
+graphics = "webgpu-optional" # falls back to drawing on the CPU
 inputs = ["gamepad"]
 tick_hz = 35            # Doom's own rate: the simulation is timed in these ticks
 
+[requirements.webgpu]
+memory_mb = 96
+max_objects = 64
+
 [display]
-logical_size = [320, 200]
-scaling = "fit"
+logical_size = [640, 480]
+scaling = "adaptive"
+aspect_ratios = ["4:3", "16:9"]
+min_size = [320, 200]
+max_size = [1920, 1080]
 
 [features]
 max_players = 4

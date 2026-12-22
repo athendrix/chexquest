@@ -13,7 +13,7 @@ for f in engine/doom/*.c engine/shim/*.c engine/server/*.c; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 "$WASI_SDK/bin/clang" --target=wasm32-wasip1 -O2 -mexec-model=reactor -Wl,--strip-debug -Wl,-z,stack-size=262144 "${objs[@]}" -o build/server.wasm
-"$WASI_SDK/bin/clang" "${CF[@]}" -Wall -Wextra -mexec-model=reactor -Wl,--strip-debug engine/client/*.c -o build/client.wasm
+"$WASI_SDK/bin/clang" "${CF[@]}" -Wall -Wextra -msimd128 -ffp-contract=off -mexec-model=reactor -Wl,--strip-debug -Wl,-z,stack-size=262144 engine/client/*.c "$VALHALLA_ROOT/guest/sdk-c/valhalla_webgpu.c" -lm -o build/client.wasm
 ls -l build/*.wasm
 if [[ -d build/rom/server ]]; then
   cp manifest.toml build/rom/

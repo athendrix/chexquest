@@ -527,6 +527,7 @@ P_SpawnMobj
 	
     mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
     memset (mobj, 0, sizeof (*mobj));
+    { static unsigned short lastid; mobj->cq_id = ++lastid; }	// Valhalla
     info = &mobjinfo[type];
 	
     mobj->type = type;

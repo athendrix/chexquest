@@ -257,14 +257,12 @@ static void Publish(void) {
   uint8_t *out = viewbuf + sizeof *v, *end = viewbuf + sizeof viewbuf;
   uint16_t self[MAXPLAYERS] = {0};
   if (game >= 0) {
-    int id = 0;
     for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next) {
       if (t->function.acp1 != (actionf_p1)P_MobjThinker) continue;
       mobj_t *m = (mobj_t *)t;
-      id++;
-      if (m->player) self[m->player - players] = (uint16_t)id;
+      if (m->player) self[m->player - players] = m->cq_id;
       if ((m->flags & MF_NOSECTOR) || out + sizeof(cq_mobj) > end - 32768) continue;
-      cq_mobj o = {(uint16_t)id, (uint16_t)m->sprite, m->x, m->y, m->z, (uint16_t)(m->angle >> 16),
+      cq_mobj o = {m->cq_id, (uint16_t)m->sprite, m->x, m->y, m->z, (uint16_t)(m->angle >> 16),
                    (uint8_t)((m->frame & 0x7f) | (m->frame & FF_FULLBRIGHT ? 0x80 : 0)), 0};
       if (m->flags & MF_SHADOW) o.flags |= CQM_SHADOW;
       o.flags |= (uint8_t)(((m->flags & MF_TRANSLATION) >> MF_TRANSSHIFT) << CQM_COLOR_SHIFT);
