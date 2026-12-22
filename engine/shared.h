@@ -4,7 +4,7 @@
 #define CQ_SHARED_H
 #include <stdint.h>
 
-enum { CQ_PLAYERS = 4, CQ_GAMES = 3, CQ_VIEW_MAX = 65536 };
+enum { CQ_PLAYERS = 4, CQ_GAMES = 4, CQ_LEVELS = 64, CQ_VIEW_MAX = 65536 };
 
 /* cq_cmd.buttons */
 enum {
@@ -14,6 +14,9 @@ enum {
 };
 
 #pragma pack(push, 1)
+/* server/cqN.lev and assets/cqN.lev: how the levels follow each other */
+typedef struct { uint8_t episode, map, next, secret; char name[28]; } cq_level;
+typedef struct { char magic[4]; uint16_t count, art; cq_level level[CQ_LEVELS]; } cq_levels;
 typedef struct {
   int8_t forward, side; /* -127..127, scaled by the server to Doom's own speed limits */
   int16_t turn;         /* binary angle change this tick, + = left */
@@ -47,7 +50,7 @@ typedef struct {
   uint16_t self_mobj;                  /* not drawn in first person */
   char message[64];
   uint16_t totalkills, totalitems, totalsecret;
-  uint8_t more, pad2;                  /* more: another level or game follows */
+  uint8_t more, next;                  /* more: another level or game follows */
   cq_mate mates[CQ_PLAYERS];
 } cq_view;
 

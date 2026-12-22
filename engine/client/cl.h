@@ -30,6 +30,7 @@ extern uint8_t *pagedata;      /* numpages x PAGE x PAGE, palette indices */
 extern uint8_t *lut;           /* 34 light levels x 256 colours x RGB */
 enum { PAGE = 2048, LEVELS = 34 };
 int LoadGame(int game);        /* 1 = loaded (or already there) */
+extern cq_levels levels;       /* of the game LoadGame was last asked for */
 int LoadLevelGeo(int game, int level);
 int LoadedGame(void);          /* the game whose pictures are loaded, -1 = none */
 int PicNamed(const char *name); /* -1 if missing; remember the answer, this searches */

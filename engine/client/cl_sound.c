@@ -41,7 +41,8 @@ void SoundInit(void) { /* loading is only allowed here, so load every game's */
 }
 
 static void Play(int sfx, float x, float y, float z, int flat, float gain) {
-  int g = now.v.game < CQ_GAMES ? now.v.game : 0;
+  int g = LoadedGame();
+  if (g < 0 || g >= CQ_GAMES) return;
   if (sfx <= 0 || sfx >= MAXSFX || handle[g][sfx] < 0) return;
   vh_sound_event e = {.handle = (uint32_t)handle[g][sfx], .flags = flat ? 1 : 0, .x = x, .y = y, .z = z, .gain = gain, .pitch = 1, .track = 1};
   vh_sound_play(&e);
@@ -69,11 +70,11 @@ void SoundRender(void) {
   float a = cam.yaw - PI / 2;
   vh_listener l = {(float)now.v.x / 65536 / UNITS, 0, (float)-now.v.y / 65536 / UNITS, 0, sinf(a / 2), 0, cosf(a / 2)};
   vh_listener_set(&l);
-  int g = now.valid && now.v.state != CQS_TITLE ? now.v.game : 0, t = 0;
-  if (now.valid && now.v.state == CQS_LEVEL) t = now.v.level;
+  int g = now.valid && now.v.state != CQS_TITLE ? LoadedGame() : 0, t = 0;
+  if (now.valid && now.v.state == CQS_LEVEL) t = (now.v.level + 4) % 5 + 1;
   else if (now.valid && now.v.state == CQS_INTERMISSION) t = 6;
   else if (now.valid && now.v.state == CQS_FINALE) t = 7;
-  if (g >= CQ_GAMES || t >= TRACKS || !music[g][t][0]) { vh_music_stop(0, 300); return; }
+  if (g < 0 || g >= CQ_GAMES || t >= TRACKS || !music[g][t][0]) { vh_music_stop(0, 300); return; }
   char path[48];
   snprintf(path, sizeof path, "assets/music/%s.opus", music[g][t]);
   vh_music_play(path, 0, 0, VH_MUSIC_LOOP | VH_MUSIC_KEEP);

@@ -65,7 +65,7 @@ label = "Skip the title: start this game at level 1 (0 = off)"
 type = "int"
 default = 0
 min = 0
-max = 3
+max = 4
 
 [[session.settings]]
 name = "quick_level"
@@ -73,7 +73,7 @@ label = "With the setting above: the level to start on"
 type = "int"
 default = 1
 min = 1
-max = 5
+max = 64
 
 [[session.settings]]
 name = "level_seconds"

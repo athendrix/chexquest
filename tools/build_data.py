@@ -5,7 +5,7 @@ usage: build_data.py --chex CHEX.WAD --exe CHEX.EXE [--chex2 CHEX2.WAD] [--sound
 """
 import argparse, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import atlas, audio, geo
+import atlas, audio, bonus, geo
 
 MAPLUMPS = "THINGS LINEDEFS SIDEDEFS VERTEXES SEGS SSECTORS NODES SECTORS REJECT BLOCKMAP".split()
 NSTATES, NMOBJ, NTEXT = 967, 137, 40
@@ -89,10 +89,16 @@ def server_lumps(maps, rest):
     for m in maps: out += maps[m]
     return out
 
+def write_levels(out, name, art, levels):
+    """art: 0 = the game's own pictures and sounds, else the number of the game that has them"""
+    b = struct.pack("<4sHH", b"CQL1", len(levels), art) + b"".join(struct.pack("<4B28s", e, m, n, s, t.encode()[:27]) for e, m, n, s, t in levels)
+    for d in ("server", "assets"): open(os.path.join(out, d, name + ".lev"), "wb").write(b)
+
 def main():
     p = argparse.ArgumentParser()
     for a in ("chex", "exe", "out"): p.add_argument("--" + a, required=True)
     p.add_argument("--chex2")
+    p.add_argument("--doom", help="your DOOM.WAD: adds its level layouts, in Chex Quest's art, as a bonus quest")
     p.add_argument("--soundfont", help="an .sf2 file; chex3gzd.sf2 from Chex Quest 3 fits best")
     a = p.parse_args()
     rules, text = exe_tables(a.exe)
@@ -108,10 +114,19 @@ def main():
         maps = {m: maps[m] for m in sorted(maps) if re.fullmatch(r"E1M[1-5]", m)}  # the rest are Doom's, left on the CD
         if len(maps) != 5: die(f"{name}: expected levels E1M1 to E1M5, found {list(maps)}")
         write_wad(f"{srv}/{name}.wad", server_lumps(maps, rest))
+        write_levels(a.out, name, 0, [(1, i, i % 5 + 1 if i < 5 else 0, i % 5 + 1 if i < 5 else 0, "") for i in range(1, 6)])
         info, tex, flats = atlas.build(rest, f"{ast}/{name}.pics")
         print(f"{name}: {info}; {audio.build(rest, ast, name, font)}")
         for k, m in maps.items():
             n, empty = geo.build({a: b for a, b in m[1:]}, tex, flats, f"{ast}/{name}_{k[3]}.geo")
             print(f"  {k}: {n} floor pieces, {empty} without area")
+    if a.doom:
+        rest = split(base)[1]; maps = {k: m for k, m in split(read_wad(a.doom))[0].items()}
+        lv = bonus.levels(maps); tex = [n for n, _ in atlas.textures(rest)]; flats = [n for n, _ in atlas.between(rest, "F_START", "F_END")]
+        if not lv: die(f"{a.doom} has no E1M1-style levels")
+        write_wad(f"{srv}/cq4.wad", server_lumps({f"E{e}M{m}": maps[f"E{e}M{m}"] for e, m, *_ in lv}, rest))
+        write_levels(a.out, "cq4", 1, lv)
+        for i, (e, m, *_) in enumerate(lv): geo.build({x: y for x, y in maps[f"E{e}M{m}"][1:]}, tex, flats, f"{ast}/cq4_{i + 1}.geo")
+        print(f"cq4: {len(lv)} bonus levels")
 
 main()

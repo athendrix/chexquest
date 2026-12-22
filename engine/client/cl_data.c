@@ -9,7 +9,8 @@ int numpics, numpages, texfirstflat, skytex, skyflat, hole, lastrows;
 pic_t *pics;
 uint8_t *pagedata, *lut;
 static uint8_t *tables;
-static int nsprites, nframes, nnames, nanims, gamenow = -1;
+static int nsprites, nframes, nnames, nanims, gamenow = -1, levelsof = -1;
+cq_levels levels;
 static const int32_t *spriteindex, *anims;
 static const int16_t *frames;
 static const struct named { char name[8]; int32_t pic; } *names;
@@ -17,6 +18,15 @@ static const struct named { char name[8]; int32_t pic; } *names;
 int LoadGame(int game) {
   char path[32];
   int32_t h[16];
+  if (game != levelsof) {
+    snprintf(path, sizeof path, "assets/cq%d.lev", game + 1);
+    int64_t n = vh_asset_size(path);
+    levelsof = -1;
+    if (n < 8 || n > (int64_t)sizeof levels || vh_asset_read_at(path, 0, &levels, (size_t)n) != n || memcmp(levels.magic, "CQL1", 4) || n != 8 + levels.count * (int64_t)sizeof(cq_level)) { levels.count = 0; return 0; }
+    for (int i = 0; i < levels.count; i++) levels.level[i].name[27] = 0;
+    levelsof = game;
+  }
+  if (levels.art) game = levels.art - 1;
   if (game == gamenow) return 1;
   snprintf(path, sizeof path, "assets/cq%d.pics", game + 1);
   int64_t size = vh_asset_size(path);

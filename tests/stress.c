@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
       if (Rand() % 12 == 0) {
         if (Rand() % 8 == 0) for (size_t k = 0; k < sizeof *c; k++) ((uint8_t *)c)[k] = (uint8_t)Rand(); /* hostile */
         else *c = (cq_cmd){(int8_t)(Rand() % 200 - 60), (int8_t)(Rand() % 255 - 127), (int16_t)(Rand() % 3000 - 1500), (int16_t)(Rand() % 800 - 400),
-                           (uint8_t)Rand(), (uint8_t)(Rand() % 10), (uint8_t)(Rand() % 2), (uint8_t)(1 + Rand() % 5), (uint8_t)(Rand() % 5), 0};
+                           (uint8_t)Rand(), (uint8_t)(Rand() % 10), (uint8_t)(Rand() % 4), (uint8_t)(1 + Rand() % 36), (uint8_t)(Rand() % 5), 0};
       }
       if (gamestate == GS_LEVEL && playeringame[i] && players[i].mo) {
         if (Rand() % 3000 == 0) P_DamageMobj(players[i].mo, NULL, NULL, 10000);

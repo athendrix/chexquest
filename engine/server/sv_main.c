@@ -155,10 +155,13 @@ static void Spawn(int n) {
 
 /* ---- levels */
 void G_ExitLevel(void) { if (gameaction == ga_nothing) gameaction = ga_completed; }
-void G_SecretExitLevel(void) { G_ExitLevel(); } /* these episodes have no secret levels */
+static int secretexit;
+void G_SecretExitLevel(void) { G_ExitLevel(); secretexit = 1; }
 
 typedef struct { fixed_t floor, ceiling; short floorpic, ceilingpic, light; } sector0_t;
 typedef struct { short top, bottom, mid; } side0_t;
+static cq_levels levels;
+static int level = 1; /* 1.. in play order; gameepisode and gamemap are Doom's own names for it */
 static sector0_t *sector0;
 static side0_t *side0;
 
@@ -174,7 +177,9 @@ static void LoadLevel(void) {
   memset(playerstartsingame, 0, sizeof playerstartsingame);
   bodyqueslot = 0;
   generation++;
-  P_SetupLevel(1, gamemap, 0, gameskill);
+  gameepisode = levels.level[level - 1].episode; gamemap = levels.level[level - 1].map;
+  secretexit = 0;
+  P_SetupLevel(gameepisode, gamemap, 0, gameskill);
   if (!playerstartsingame[0]) I_Error("level %d has no player start", gamemap);
   for (int i = 0; i < MAXPLAYERS; i++) { levelstart[i] = players[i]; if (playeringame[i]) Spawn(i); }
   sector0 = Z_Malloc(numsectors * (int)sizeof *sector0, PU_LEVEL, 0);
@@ -201,7 +206,8 @@ static int HaveGame(int g) {
   snprintf(path, sizeof path, "server/cq%d.wad", g + 1);
   return g < CQ_GAMES && vh_asset_size(path) > 0;
 }
-static void StartGame(int g, int level, int skill) {
+static int NextGame(void) { int g = game + 1; while (g < CQ_GAMES && !HaveGame(g)) g++; return g; }
+static void StartGame(int g, int start, int skill) {
   char path[32];
   snprintf(path, sizeof path, "server/cq%d.wad", g + 1);
   if (!HaveGame(g)) return;
@@ -211,11 +217,17 @@ static void StartGame(int g, int level, int skill) {
     SV_LoadTextures();
     P_InitSwitchList();
     P_InitPicAnims();
+    snprintf(path, sizeof path, "server/cq%d.lev", g + 1);
+    memset(&levels, 0, sizeof levels);
+    int n = (int)vh_asset_read(path, &levels, sizeof levels);
+    if (n < 8 || memcmp(levels.magic, "CQL1", 4) || !levels.count || levels.count > CQ_LEVELS || n != 8 + levels.count * (int)sizeof(cq_level)) I_Error("bad level list");
+    for (int i = 0; i < levels.count; i++)
+      if (levels.level[i].next > levels.count || levels.level[i].secret > levels.count || levels.level[i].episode > 9 || levels.level[i].map > 9) I_Error("bad level list");
     game = g;
   }
   gameskill = (skill_t)skill;
   respawnmonsters = false;
-  gamemap = level;
+  level = start > levels.count ? 1 : start;
   M_ClearRandom();
   for (int i = 0; i < MAXPLAYERS; i++) { memset(&players[i], 0, sizeof players[i]); G_PlayerReborn(i); }
   LoadLevel();
@@ -268,8 +280,8 @@ static uint8_t viewbuf[CQ_VIEW_MAX];
 static void Publish(void) {
   cq_view *v = (cq_view *)viewbuf;
   memset(v, 0, sizeof *v);
-  v->state = (uint8_t)state; v->game = (uint8_t)(game < 0 ? 0 : game); v->level = (uint8_t)gamemap; v->skill = (uint8_t)gameskill;
-  v->paused = state == CQS_LEVEL && paused; v->more = gamemap < 5 || HaveGame(game + 1);
+  v->state = (uint8_t)state; v->game = (uint8_t)(game < 0 ? 0 : game); v->level = (uint8_t)level; v->skill = (uint8_t)gameskill;
+  v->paused = state == CQS_LEVEL && paused; v->next = levels.count ? (secretexit ? levels.level[level - 1].secret : levels.level[level - 1].next) : 0; v->more = v->next || HaveGame(NextGame());
   v->leveltime = (uint32_t)leveltime; v->sound_seq = sound_seq; v->generation = (uint32_t)generation;
   v->totalkills = (uint16_t)totalkills; v->totalitems = (uint16_t)totalitems; v->totalsecret = (uint16_t)totalsecret;
   uint8_t *out = viewbuf + sizeof *v, *end = viewbuf + sizeof viewbuf;
@@ -369,9 +381,9 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
   gametic++;
   if (state == CQS_TITLE) {
     int q = (int)vh_setting_int("quick_start", 0);
-    if (q >= 1 && q <= CQ_GAMES && nactive && generation == 0) StartGame(q - 1, Clamp((int)vh_setting_int("quick_level", 1), 1, 5), sk_easy);
+    if (q >= 1 && q <= CQ_GAMES && nactive && generation == 0) StartGame(q - 1, Clamp((int)vh_setting_int("quick_level", 1), 1, CQ_LEVELS), sk_easy);
     for (int i = 0; i < MAXPLAYERS && state == CQS_TITLE; i++)
-      if ((cmd[i].buttons & ~heldbuttons[i] & CQB_START) && cmd[i].game < CQ_GAMES && cmd[i].level >= 1 && cmd[i].level <= 5 && cmd[i].skill <= sk_nightmare) {
+      if ((cmd[i].buttons & ~heldbuttons[i] & CQB_START) && cmd[i].game < CQ_GAMES && cmd[i].level >= 1 && cmd[i].level <= CQ_LEVELS && cmd[i].skill <= sk_nightmare) {
         StartGame(cmd[i].game, cmd[i].level, cmd[i].skill);
         break;
       }
@@ -400,8 +412,10 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
     if (limit > 0 && leveltime >= limit * TICRATE) G_ExitLevel();
     if (gameaction == ga_completed) FinishLevel();
   } else if (++title_ticks > TICRATE && nactive && naccept == nactive) { /* everyone is ready */
-    if (state == CQS_INTERMISSION && gamemap < 5) { /* health to at least full: a fresh start for tired players */
-      gamemap++;
+    int next = levels.level[level - 1].next;
+    if (secretexit) next = levels.level[level - 1].secret;
+    if (state == CQS_INTERMISSION && next) { /* health to at least full: a fresh start for tired players */
+      level = next;
       for (int i = 0; i < MAXPLAYERS; i++) {
         players[i].killcount = players[i].itemcount = players[i].secretcount = 0;
         if (players[i].health < 100) players[i].health = 100;
@@ -409,7 +423,7 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
       LoadLevel();
     }
     else if (state == CQS_INTERMISSION) { state = CQS_FINALE; title_ticks = 0; memset(accept, 0, sizeof accept); }
-    else if (HaveGame(game + 1)) StartGame(game + 1, 1, gameskill); /* one long quest */
+    else if (HaveGame(NextGame())) StartGame(NextGame(), 1, gameskill); /* one long quest */
     else { state = CQS_TITLE; gamestate = GS_DEMOSCREEN; }
   }
   for (int i = 0; i < MAXPLAYERS; i++) heldbuttons[i] = cmd[i].buttons;

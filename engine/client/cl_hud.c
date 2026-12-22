@@ -47,6 +47,16 @@ static float Number(int n, float right, float y, float sc) { /* right-aligned; r
 }
 static void PlayerName(int i, char out[24]) { if (vh_player_name(i, out, 24) <= 0) snprintf(out, 24, "Player %d", i + 1); }
 
+static void LevelName(int n, float x, float y, float sc, float room) { /* centred on x, y: a picture if the game has one */
+  if (n < 1 || n > levels.count) return;
+  const char *t = levels.level[n - 1].name;
+  int p = t[0] ? -1 : Pic("WILV0%d", n - 1, 0);
+  float w = p >= 0 ? W(p) : TextWidth(t, 1.4f), k = w > 0 ? room / w : 0;
+  if (k > sc) k = sc;
+  if (p >= 0) DrawStretch(p, x - w * k / 2, y - H(p) * k / 2, w * k, H(p) * k, 255);
+  else Centred(t, x, y - 4 * k, 1.4f * k, 255);
+}
+
 /* ---- in play */
 static void Status(void) {
   const cq_view *v = &now.v;
@@ -121,7 +131,7 @@ static void Map(void) {
 
 /* ---- menus: title and pause */
 static int row, pickgame, picklevel = 1, pickskill = 1, repeat, asking;
-static int PickCount(int g) { char p[32]; snprintf(p, sizeof p, "assets/cq%d.pics", g + 1); return g >= 0 && g < CQ_GAMES && vh_asset_size(p) > 0; }
+static int PickCount(int g) { char p[32]; snprintf(p, sizeof p, "assets/cq%d.lev", g + 1); return g >= 0 && g < CQ_GAMES && vh_asset_size(p) > 0; }
 static const char *const pauserows[] = {"Back to the game", "Look speed", "Look up and down", "Aim help", "Rumble", "Crosshair", "Start this level again", "Leave the quest"};
 enum { PAUSEROWS = 8 };
 static int Wrap(int v, int lo, int hi) { return v < lo ? hi : v > hi ? lo : v; }
@@ -144,7 +154,7 @@ void MenuInput(uint32_t buttons, uint32_t hit, int lx, int ly, cq_cmd *c) {
       do g = Wrap(g + dx, 0, CQ_GAMES - 1); while (!PickCount(g) && g != pickgame);
       pickgame = g; picklevel = 1; LoadGame(g);
     }
-    if (row == 1 && dx) picklevel = Wrap(picklevel + dx, 1, 5);
+    if (row == 1 && dx) picklevel = Wrap(picklevel + dx, 1, levels.count ? levels.count : 1);
     if (row == 2 && dx) pickskill = Wrap(pickskill + dx, 0, 4);
     if (row == 3 && go) { c->buttons |= CQB_START; c->game = (uint8_t)pickgame; c->level = (uint8_t)picklevel; c->skill = (uint8_t)pickskill; SoundUi(1); row = 0; }
     return;
@@ -183,12 +193,11 @@ static void Title(void) {
     Text(labels[i], cx - 106 * sc, ry, sc, 255);
     char t[32];
     float tx = cx + 30 * sc;
-    if (i == 0) { snprintf(t, sizeof t, "Chex Quest%s", pickgame == 0 ? "" : pickgame == 1 ? " 2" : " 3"); Centred(t, tx, ry, sc, 255); }
+    static const char *const quests[CQ_GAMES] = {"Chex Quest", "Chex Quest 2", "Chex Quest 3", "Bonus Quest"};
+    if (i == 0) Centred(quests[pickgame], tx, ry, sc, 255);
     if (i == 1) {
-      int p = Pic("WILV0%d", picklevel - 1, 0);
       snprintf(t, sizeof t, "%d", picklevel); Text(t, cx - 62 * sc, ry, sc, 255);
-      float k = p >= 0 ? 130 * sc / W(p) : 0; if (k > sc * .75f) k = sc * .75f;
-      if (p >= 0) DrawStretch(p, tx - W(p) * k / 2, ry + 4 * sc - H(p) * k / 2, W(p) * k, H(p) * k, 255);
+      LevelName(picklevel, tx, ry + 4 * sc, sc * .75f, 130 * sc);
     }
     if (i == 2) Centred(skills[pickskill], tx, ry, sc, 255);
     if (i == 3) Centred("Start", cx, ry, sc, 255);
@@ -230,7 +239,7 @@ static void Intermission(void) {
   const cq_view *v = &now.v;
   float w = (float)screenw, h = (float)screenh, cx = w / 2, y = 6 * S;
   TitlePicture("WIMAP0", 90);
-  CentredPic(Pic("WILV0%d", v->level - 1, 0), cx, y, S); y += 16 * S;
+  LevelName(v->level, cx, y + 6 * S, S, 250 * S); y += 16 * S;
   CentredPic(PicNamed("WIF"), cx, y, S); y += 26 * S;
   Text("Slimes", cx - 20 * S, y, S, 255); Text("Things", cx + 32 * S, y, S, 255); Text("Secrets", cx + 80 * S, y, S, 255); y += 12 * S;
   for (int i = 0; i < CQ_PLAYERS; i++) {
@@ -252,7 +261,7 @@ static void Intermission(void) {
   snprintf(t, sizeof t, "of %d", v->totalsecret); Text(t, cx + 86 * S, y, S * .8f, 255);
   y += 14 * S;
   snprintf(t, sizeof t, "Time %d:%02d", (int)(v->leveltime / 35 / 60), (int)(v->leveltime / 35 % 60)); Centred(t, cx, y, S, 255);
-  if (v->level < 5) { CentredPic(PicNamed("WIENTER"), cx, h - 52 * S, S); CentredPic(Pic("WILV0%d", v->level, 0), cx, h - 34 * S, S); }
+  if (v->next) { CentredPic(PicNamed("WIENTER"), cx, h - 52 * S, S); LevelName(v->next, cx, h - 28 * S, S, 250 * S); }
   Ready(h - 14 * S);
 }
 static void Finale(void) {
