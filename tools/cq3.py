@@ -20,6 +20,25 @@ def scripts(text):
         out[m[1].lower()] = ("open" in m[3].lower(), calls)
     return out
 
+def compiled(b):
+    """Compiled scripts, for a map without their text: {number: calls}. Knows only "delay" and
+    calls of a line special with plain numbers; a script with anything else is left out."""
+    out = {}
+    if len(b) < 24 or b[:4] != b"ACS\0": return out
+    at = b.find(b"SPTR")
+    if at < 0 or at + 8 > len(b): return out
+    for i in range(struct.unpack_from("<i", b, at + 4)[0] // 8):
+        if at + 16 + 8 * i > len(b): break
+        num, _, _, p = struct.unpack_from("<hBBi", b, at + 8 + 8 * i); stack, calls = [], []
+        while 0 <= p < len(b) - 2 and len(calls) < 32:
+            op = b[p]
+            if op == 1: out[num] = calls; break                                             # terminate
+            elif op == 167: stack.append(b[p + 1]); p += 2                                  # push a byte
+            elif op == 55 and stack: calls.append(("delay", [stack.pop()])); p += 1
+            elif op == 4 and stack and b[p + 1] == 243: calls.append(("exit_normal", [stack.pop()])); p += 2
+            else: break
+    return out
+
 class Map:
     def __init__(self, lumps, note):
         self.k = k = udmf.read(lumps); self.note = note
@@ -27,7 +46,7 @@ class Map:
         self.tag = collections.defaultdict(list)
         for i, s in enumerate(self.C):
             for t in {s["id"], *map(int, str(s.get("moreids", "")).split())}: self.tag[t].append(i)
-        self.sc = scripts(k["script"]); self.names = {}; self.sounds = {}
+        self.sc = scripts(k["script"]); self.sc.update({str(n): (False, c) for n, c in compiled(k["behavior"]).items()}); self.names = {}; self.sounds = {}
         self.planes = [[[0.0, 0.0, float(s["heightfloor"])], [0.0, 0.0, float(s["heightceiling"])]] for s in self.C]
         self.slopes(); self.stacks()
     def side(self, l, back): i = l["sideback" if back else "sidefront"]; return None if i < 0 else self.S[i]["sector"]
@@ -123,6 +142,11 @@ class Map:
             key = tuple(lst)
             if key not in seen: seen[key] = (len(acts), len(lst)); acts += lst
             when[i] = (w, lock, *seen[key])
+        self.deaths, self.death_of = [], {}  # scripts that run when a creature is zorched
+        for i, t in enumerate(self.T):
+            if t.get("special") != 80: continue
+            lst = self.script(str(t.get("arg0str") or t.get("arg0", 0)))
+            if lst: self.deaths.append((len(acts), len(lst))); acts += lst; self.death_of[i] = len(self.deaths)
         return acts, when
 
     def lumps(self, name):
@@ -139,7 +163,7 @@ class Map:
             for a, b, l, sd in real: segs.append((a, b, l, sd))
         skill = lambda t: (1 if t.get("skill1") or t.get("skill2") else 0) | (2 if t.get("skill3") else 0) | (4 if t.get("skill4") or t.get("skill5") else 0) | (8 if t.get("ambush") else 0) | (0 if t.get("single", True) else 16)
         return [(name, b"CQX1"),
-            ("THINGS", pack("<iiihHHHH", [(fx(t["x"]), fx(t["y"]), fx(t["height"]), t["angle"], t["type"], skill(t), t["id"], t["arg0"] & 0xffff if isinstance(t["arg0"], int) else 0) for t in self.T])),
+            ("THINGS", pack("<iiihHHHH", [(fx(t["x"]), fx(t["y"]), fx(t["height"]), t["angle"], t["type"], skill(t), t["id"], self.death_of.get(i, 0)) for i, t in enumerate(self.T)])),
             ("LINEDEFS", pack("<iiIiiiHHHH", lines)),
             ("SIDEDEFS", pack("<ii8s8s8si", [(fx(s["offsetx"]), fx(s["offsety"]), t8(s["texturetop"]), t8(s["texturebottom"]), t8(s["texturemiddle"]), s["sector"]) for s in self.S])),
             ("VERTEXES", pack("<ii", [(fx(x), fx(y)) for x, y in self.P])),
@@ -148,7 +172,8 @@ class Map:
             ("SECTORS", pack("<ii8s8shhii6d", [(fx(s["heightfloor"]), fx(s["heightceiling"]), t8(s["texturefloor"]), t8(s["textureceiling"]), s["lightlevel"], self.special(s["special"]), s["id"], 0, *f, *c) for s, (f, c) in zip(self.C, self.planes)])),
             ("REJECT", b""), ("BLOCKMAP", self.blockmap()),
             ("STACKS", pack("<iiiiii", self.stack)), ("ACTIONS", pack("<Hhiii", acts)),
-            ("NAMES", b"".join(t8(n) for n in self.names)), ("MORETAGS", pack("<ii", [(t, i) for t, v in sorted(self.tag.items()) if t for i in v]))]
+            ("NAMES", b"".join(t8(n) for n in self.names)), ("MORETAGS", pack("<ii", [(t, i) for t, v in sorted(self.tag.items()) if t for i in v])),
+            ("DEATHS", pack("<HH", self.deaths))]
     def special(self, n):
         """-> Doom's own sector numbers: GZDoom keeps them from 64 up, with damage and secrets as extra bits"""
         if n & 0x400: return 9

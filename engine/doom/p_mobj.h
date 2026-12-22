@@ -279,6 +279,7 @@ typedef struct mobj_s
 
     // Valhalla: names this object to the clients, for interpolation
     unsigned short	cq_id;
+    unsigned short	cq_death;	// 1 + the script that runs when this is beaten
 
     
 } mobj_t;

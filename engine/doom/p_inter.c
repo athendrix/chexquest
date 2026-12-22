@@ -37,6 +37,7 @@
 
 #include "s_sound.h"
 
+#include "../server/sv_ext.h"	// Valhalla
 #include "p_inter.h"
 
 
@@ -678,6 +679,7 @@ P_KillMobj
     mobj_t*	mo;
 	
     target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);
+    SV_Died (target);	// Valhalla
 
     if (SV_Kind(target->type) != MT_SKULL)
 	target->flags &= ~MF_NOGRAVITY;

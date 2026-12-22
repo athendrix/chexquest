@@ -18,5 +18,6 @@ void SV_OpeningAt(line_t *l, fixed_t x, fixed_t y, fixed_t z, fixed_t height); /
 void SV_OpeningNear(line_t *l, const mobj_t *m, fixed_t x, fixed_t y); /* where the line is nearest to x, y */
 int SV_BlockLines(int x, int y, boolean (*func)(line_t *));
 int SV_Trigger(line_t *l, int side, mobj_t *m, int how);
+void SV_Died(mobj_t *m); /* runs the script the map gave this creature, if any */
 void SV_ExtTick(void);
 #endif

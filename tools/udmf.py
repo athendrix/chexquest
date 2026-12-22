@@ -127,5 +127,6 @@ def read(lumps):
     pts = [(v["x"], v["y"]) for v in k["vertex"]]
     k["points"], k["subs"], k["nodes"] = nodes(lumps["ZNODES"], pts, len(k["linedef"])) if "ZNODES" in lumps else (pts, *classic(lumps, nv, len(k["linedef"]), ns))
     k["closed"] = "ZNODES" in lumps  # floor pieces have all their edges
+    k["behavior"] = lumps.get("BEHAVIOR", b"")
     k["script"] = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", lumps.get("SCRIPTS", b"").decode("latin1"), flags=re.S))
     return k

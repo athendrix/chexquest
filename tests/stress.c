@@ -46,6 +46,7 @@ void valhalla_server_tick(void);
 
 static void Stalled(int sig) { void *b[32]; (void)sig; backtrace_symbols_fd(b, backtrace(b, 32), 2); _exit(3); }
 
+static int had_views;
 /* Every level of one game: wake everything, let it fight a tough player, then clean up */
 static int Sweep(int g, int count) {
   static uint8_t used[NUMSTATES + XSTATES];
@@ -76,6 +77,26 @@ static int Sweep(int g, int count) {
       }
       alarm(5); valhalla_server_tick();
     }
+  }
+  /* scripts that run when a boss is beaten: each must end the level or move something */
+  for (int l = 1, had = 0; l <= count; l++, had = 0) {
+    int moved = 0, ended = 0;
+    for (int t = 0; t < 700 && !ended; t++) {
+      memset(cmd, 0, sizeof cmd);
+      if (t == 2) cmd[0].menu = CQC_QUIT;
+      if (t == 6) { cmd[0].buttons = CQB_START; cmd[0].game = (uint8_t)g; cmd[0].level = (uint8_t)l; cmd[0].skill = 2; }
+      if (t > 8 && gamestate == GS_LEVEL && players[0].mo) players[0].health = players[0].mo->health = 100;
+      if (t == 30) {
+        for (thinker_t *th = thinkercap.next; th != &thinkercap; th = th->next)
+          if (th->function.acp1 == (actionf_p1)P_MobjThinker && ((mobj_t *)th)->cq_death) { had++; P_DamageMobj((mobj_t *)th, players[0].mo, players[0].mo, 20000); }
+        if (!had) break;
+      }
+      alarm(5); valhalla_server_tick();
+      if (t > 30) { for (int i = 0; i < numsectors; i++) moved |= sectors[i].specialdata != NULL; ended = seen[2] + seen[3] > had_views; }
+      else had_views = seen[2] + seen[3];
+    }
+    if (had) printf("sweep boss, level %d: %d beaten, %s\n", l, had, ended ? "level ends" : moved ? "way opens" : "NOTHING HAPPENS");
+    if (had && !ended && !moved) return 1;
   }
   for (int i = NUMSTATES; i < NUMSTATES + cq_xstates; i++) extra += used[i];
   printf("sweep game %d: %d/%d levels, %d woken, %d zorched, %d of %d extra states used\n", g + 1, __builtin_popcountll(visited[g]), count, woken, zorched, extra, cq_xstates);

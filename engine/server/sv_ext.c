@@ -47,6 +47,7 @@ static xsector_t *xs; static stack_t_ *stacks; static xline_t *xl; static action
 static int nstacks, nacts, nnames, ntags, *block32, nblock32;
 static short *names;
 static struct { int tag, sector; } *tags;
+static struct { unsigned short first, count; } *deaths; static int ndeaths;
 static short *thingid; /* teleport spots by id */
 static fixed_t (*spot)[3]; static angle_t *spotangle; static int nspots;
 
@@ -226,6 +227,8 @@ int SV_ExtLoad(int lump) {
   Z_Free(nm);
   tags = Table(lump + ML_BLOCKMAP + 4, 8, &ntags);
   for (int i = 0; i < ntags; i++) Need(tags[i].sector >= 0 && tags[i].sector < numsectors, "tag");
+  deaths = Table(lump + ML_BLOCKMAP + 5, 4, &ndeaths);
+  for (int i = 0; i < ndeaths; i++) Need(deaths[i].first + deaths[i].count <= nacts, "script");
   return 1;
 }
 
@@ -256,6 +259,7 @@ void SV_ExtThings(int lump) {
       SV_Span(s, o->x, o->y, o->z, o->height, &o->floorz, &o->ceilingz);
       if (!(o->flags & (MF_NOGRAVITY | MF_SPAWNCEILING)) && o->z < o->floorz) o->z = o->floorz;
       o->angle = (angle_t)((int64_t)m->angle * 0x100000000LL / 360);
+      if (m->arg <= ndeaths) o->cq_death = m->arg;
     }
   }
 }
@@ -357,7 +361,7 @@ static int Act(const action_t_ *a, line_t *l, mobj_t *m, int side, int r, int *d
     case A_WAIT_MOVING: run[r].movetag = (short)tag; return 1;
     case A_IF_NONE_LEFT: /* the big slime this waits for: go on only when none is standing */
       for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
-        if (t->function.acp1 == (actionf_p1)P_MobjThinker && ((mobj_t *)t)->type == MT_BRUISER && ((mobj_t *)t)->health > 0) return 2;
+        if (t->function.acp1 == (actionf_p1)P_MobjThinker && ((mobj_t *)t)->info->doomednum == 3003 && ((mobj_t *)t)->health > 0) return 2;
       return 0;
     default: break;
   }
@@ -420,6 +424,15 @@ int SV_Trigger(line_t *l, int side, mobj_t *m, int how) {
   if (did && how != XT_CROSS) P_ChangeSwitchTexture(l, x->when & XT_REPEAT);
   if (did && !(x->when & XT_REPEAT)) l->special = 0;
   return 1;
+}
+void SV_Died(mobj_t *m) {
+  int d = m->cq_death, r = 0;
+  if (!cq_ext || !d || d > ndeaths) return;
+  m->cq_death = 0;
+  while (r < NRUN && run[r].active) r++;
+  if (r == NRUN) return;
+  run[r].active = 1; run[r].next = (short)deaths[d - 1].first; run[r].left = (short)deaths[d - 1].count; run[r].wait = 0; run[r].movetag = 0; run[r].line = NULL;
+  Run(r, NULL, 0);
 }
 void SV_ExtTick(void) {
   if (!cq_ext) return;
