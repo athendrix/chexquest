@@ -33,6 +33,24 @@ static _Alignas(16) uint8_t arena[ARENA_BYTES];
 static uint32_t arena_used, arena_level;
 static block_t *freelist[64];
 
+#ifdef CQ_NATIVE_TEST /* tests/: real allocations, so the address sanitizer sees misuse */
+static struct nblock { struct nblock *next, *prev; int level; } blocks = {&blocks, &blocks, 0};
+static void FreeBlock(struct nblock *b) { b->prev->next = b->next; b->next->prev = b->prev; free(b); }
+void *Z_Malloc(int size, int tag, void *user) {
+  if (size < 0 || size > ARENA_BYTES) I_Error("Z_Malloc: bad size %d", size);
+  if (tag < PU_LEVEL && arena_level) I_Error("Z_Malloc: static allocation during a level");
+  struct nblock *b = calloc(1, sizeof *b + (size_t)size);
+  b->level = arena_level != 0; b->next = blocks.next; b->prev = &blocks; b->next->prev = b; blocks.next = b;
+  if (user) *(void **)user = b + 1;
+  return b + 1;
+}
+void Z_Free(void *p) { FreeBlock((struct nblock *)p - 1); }
+static void FreeAll(int level_only) {
+  for (struct nblock *b = blocks.next, *n; b != &blocks; b = n) { n = b->next; if (b->level || !level_only) FreeBlock(b); }
+}
+void SV_LevelArena(void) { FreeAll(1); arena_level = 1; }
+void SV_ArenaReset(void) { FreeAll(0); arena_level = 0; }
+#else
 void *Z_Malloc(int size, int tag, void *user) {
   if (size < 0 || size > ARENA_BYTES) I_Error("Z_Malloc: bad size %d", size);
   uint32_t n = ((uint32_t)size + 15) & ~15u, cls = n / 16;
@@ -62,6 +80,7 @@ void SV_LevelArena(void) { /* everything allocated from here on dies with the le
   memset(freelist, 0, sizeof freelist);
 }
 void SV_ArenaReset(void) { arena_used = arena_level = 0; memset(freelist, 0, sizeof freelist); }
+#endif
 void Z_FreeTags(int lo, int hi) { (void)lo; (void)hi; SV_LevelArena(); }
 void Z_CheckHeap(void) {}
 void Z_ChangeTag2(void *p, int tag, const char *f, int l) { (void)p; (void)tag; (void)f; (void)l; }

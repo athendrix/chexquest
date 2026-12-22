@@ -1045,7 +1045,7 @@ P_SpawnPlayerMissile
 	if (!linetarget)
 	{
 	    an = source->angle;
-	    slope = 0;
+	    slope = source->player ? SV_Pitch (source->player) : 0;	// Valhalla
 	}
     }
 		

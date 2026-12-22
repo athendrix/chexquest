@@ -501,6 +501,11 @@ P_LookForPlayers
     angle_t	an;
     fixed_t	dist;
 
+    // Valhalla: players come and go; with none, the loop below never ends
+    for (c = 0; c < MAXPLAYERS && !playeringame[c]; c++) ;
+    if (c == MAXPLAYERS)
+	return false;
+
     c = 0;
     stop = (actor->lastlook-1)&3;
 	

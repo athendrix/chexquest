@@ -182,8 +182,7 @@ P_GiveWeapon
 	    P_GiveAmmo (player, weaponinfo[weapon].ammo, 2);
 	player->pendingweapon = weapon;
 
-	if (player == &players[consoleplayer])
-	    S_StartSound (NULL, sfx_wpnup);
+	S_StartSound (player->mo, sfx_wpnup);	// Valhalla: heard from the player
 	return false;
     }
 	
@@ -663,8 +662,7 @@ P_TouchSpecialThing
 	player->itemcount++;
     P_RemoveMobj (special);
     player->bonuscount += BONUSADD;
-    if (player == &players[consoleplayer])
-	S_StartSound (NULL, sound);
+    S_StartSound (player->mo, sound);	// Valhalla: heard from the player
 }
 
 
@@ -713,8 +711,7 @@ P_KillMobj
 	target->player->playerstate = PST_DEAD;
 	P_DropWeapon (target->player);
 
-	if (target->player == &players[consoleplayer]
-	    && automapactive)
+	if (automapactive)	// Valhalla: never set on the server
 	{
 	    // don't die in auto map,
 	    // switch view prior to dying
@@ -801,6 +798,12 @@ P_DamageMobj
 	return;	// shouldn't happen...
 		
     if (target->health <= 0)
+	return;
+
+    // Valhalla: teammates can't hurt or shove each other unless the host allows it.
+    // Your own splash still counts.
+    if (!cq_friendly_fire && target->player && source && source->player
+	&& source != target)
 	return;
 
     if ( target->flags & MF_SKULLFLY )
@@ -892,8 +895,7 @@ P_DamageMobj
 	
 	temp = damage < 100 ? damage : 100;
 
-	if (player == &players[consoleplayer])
-	    I_Tactile (40,10,40+temp*2);
+	// Valhalla: the client rumbles from damagecount
     }
     
     // do the damage	

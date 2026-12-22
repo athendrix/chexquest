@@ -293,6 +293,13 @@ boolean PIT_CheckThing (mobj_t* thing)
     // don't clip against self
     if (thing == tmthing)
 	return true;
+
+    // Valhalla: players walk through each other, so nobody blocks a doorway or
+    // gets stuck on a shared start, and shots pass through teammates.
+    if (thing->player && (tmthing->player
+	|| ((tmthing->flags & MF_MISSILE) && tmthing->target
+	    && SV_Teammates (thing, tmthing->target))))
+	return true;
     
     // check for skulls slamming into things
     if (tmthing->flags & MF_SKULLFLY)
@@ -886,7 +893,7 @@ PTR_AimTraverse (intercept_t* in)
     
     // shoot a thing
     th = in->d.thing;
-    if (th == shootthing)
+    if (th == shootthing || SV_Teammates (th, shootthing))	// Valhalla
 	return true;			// can't shoot self
     
     if (!(th->flags&MF_SHOOTABLE))
@@ -1014,7 +1021,7 @@ boolean PTR_ShootTraverse (intercept_t* in)
     
     // shoot a thing
     th = in->d.thing;
-    if (th == shootthing)
+    if (th == shootthing || SV_Teammates (th, shootthing))	// Valhalla
 	return true;		// can't shoot self
     
     if (!(th->flags&MF_SHOOTABLE))

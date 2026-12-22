@@ -49,7 +49,21 @@ static int message_tics[MAXPLAYERS];
 int cq_friendly_fire;
 static int keep_gear = 1;
 
-int SV_Pitch(const player_t *p) { return pitch[p - players]; }
+fixed_t SV_Pitch(const player_t *p) { return finetangent[FINEANGLES / 4 + (pitch[p - players] >> 3)]; }
+
+/* Doom never removes a player's body, so its monsters keep plain pointers to
+ * them. Here players leave: drop every reference before the memory is reused. */
+static void Remove(mobj_t *gone) {
+  for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next) {
+    if (t->function.acp1 != (actionf_p1)P_MobjThinker) continue;
+    mobj_t *m = (mobj_t *)t;
+    if (m->target == gone) m->target = NULL;
+    if (m->tracer == gone) m->tracer = NULL;
+  }
+  for (int i = 0; i < numsectors; i++) if (sectors[i].soundtarget == gone) sectors[i].soundtarget = NULL;
+  for (int i = 0; i < MAXPLAYERS; i++) if (players[i].attacker == gone) players[i].attacker = NULL;
+  P_RemoveMobj(gone);
+}
 
 /* ---- sounds: the last few, numbered, so a client that skips a view misses none */
 enum { NSOUNDS = 48 };
@@ -126,7 +140,7 @@ static void Spawn(int n) {
   mapthing_t t = *StartFor(n);
   t.type = (short)(n + 1);
   if (players[n].mo) { /* leave the old body where it fell, up to a limit */
-    if (bodyqueslot >= BODYQUESIZE) P_RemoveMobj(bodyque[bodyqueslot % BODYQUESIZE]);
+    if (bodyqueslot >= BODYQUESIZE) Remove(bodyque[bodyqueslot % BODYQUESIZE]);
     bodyque[bodyqueslot++ % BODYQUESIZE] = players[n].mo;
     players[n].mo->player = NULL;
     players[n].mo->flags &= ~(MF_SOLID | MF_SHOOTABLE);
@@ -325,7 +339,7 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
       if (state == CQS_LEVEL) { netgame = nactive > 0 || netgame; Spawn(i); }
     } else if (!on && playeringame[i]) { /* drop out: the body leaves with them */
       playeringame[i] = false;
-      if (state == CQS_LEVEL && players[i].mo) { players[i].mo->player = NULL; P_RemoveMobj(players[i].mo); }
+      if (state == CQS_LEVEL && players[i].mo) { players[i].mo->player = NULL; Remove(players[i].mo); }
       players[i].mo = NULL;
     }
     nactive += on;
@@ -351,7 +365,7 @@ VH_EXPORT(valhalla_server_tick) void valhalla_server_tick(void) {
         Spawn(i);
       }
     }
-    P_Ticker();
+    if (nactive) P_Ticker(); /* an empty level waits for someone to come back */
     for (int i = 0; i < MAXPLAYERS; i++) {
       if (players[i].message) { snprintf(message[i], sizeof message[i], "%s", players[i].message); message_tics[i] = 4 * TICRATE; players[i].message = NULL; }
       else if (message_tics[i] && !--message_tics[i]) message[i][0] = 0;

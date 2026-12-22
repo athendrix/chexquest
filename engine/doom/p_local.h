@@ -302,4 +302,10 @@ P_DamageMobj
 #include "p_spec.h"
 
 
+// Valhalla: engine/server/sv_main.c
+extern int cq_friendly_fire;
+fixed_t SV_Pitch (const player_t *p);	// slope the player looks along
+// true if a and b are different players who can't hurt each other
+#define SV_Teammates(a,b) (!cq_friendly_fire && (a) != (b) && (a)->player && (b)->player)
+
 #endif	// __P_LOCAL__
