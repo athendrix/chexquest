@@ -17,7 +17,18 @@ for p in "${pids[@]}"; do wait "$p"; done
 ls -l build/*.wasm
 if [[ -d build/rom/server ]]; then
   cp manifest.toml build/rom/
-  # the GPL asks for the engine's source to travel with it: code only, never game data
-  rm -rf build/source; mkdir -p build/source; cp -r engine tools build.sh manifest.toml COPYING.md build/source/
-  "${VALHALLA:-$VALHALLA_ROOT/target/release/valhalla}" pack build/rom --server build/server.wasm --client build/client.wasm --source build/source --license-file COPYING.md -o build/chexquest.hall
+  # The GPL asks for the engine's source to travel with it: all the code and the console's SDK files it is built with,
+  # never game data. The ROM names it by hash and the .hall carries it inside, so there is one file to pass on.
+  rm -rf build/source; mkdir -p build/source/guest
+  cp -r engine tools tests build.sh manifest.toml README.md .gitignore build/source/ # the licence texts are added by `pack`
+  cp -r "$VALHALLA_ROOT/guest/sdk-c" build/source/guest/
+  for l in MIT APACHE ZLIB; do [[ ! -f "$VALHALLA_ROOT/guest/LICENSE-$l" ]] || cp "$VALHALLA_ROOT/guest/LICENSE-$l" build/source/guest/; done
+  find build/source -name __pycache__ -prune -exec rm -rf {} +
+  printf 'Simulation: Chocolate Doom 3.1.0, commit 35fb1372, https://github.com/chocolate-doom/chocolate-doom\nBuild here with: WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=. ./build.sh\n' > build/source/UPSTREAM.txt
+  if find build/source -type f | grep -iE '\.(wad|exe|hall|rune|opus|wav|pics|geo|snd|lev|rul|bin|png|sf2|ipk3|acs|wasm)$'; then echo "game data in the source folder" >&2; exit 1; fi
+  VH="${VALHALLA:-$VALHALLA_ROOT/target/release/valhalla}"
+  "$VH" pack build/rom --server build/server.wasm --client build/client.wasm --source build/source \
+    --license-file LICENSES/GPL-2.0-or-later.txt --license-file LICENSES/LicenseRef-Own-Game-Files.txt -o build/plain.hall
+  "$VH" rune bundle build/plain.hall -o build/chexquest.hall
+  rm -f build/plain.hall build/plain.source.rune
 fi

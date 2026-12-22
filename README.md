@@ -51,6 +51,13 @@ WASI_SDK=/path/to/wasi-sdk VALHALLA_ROOT=../valhalla ./build.sh
 Only `--chex`, `--exe` and `--out` are required; leave out what you don't have. `build/chexquest.hall`
 contains your game data: keep it to yourself.
 
+## Licence
+
+The code is GPL-2.0-or-later. A built `.hall` carries its complete source inside: get it out with
+`valhalla rune source build/chexquest.hall -o DIR`. The game files in it are **not** GPL, so the ROM is marked
+`GPL-2.0-or-later AND LicenseRef-Own-Game-Files`, which stops Valhalla offering it to others by itself. To share the
+port with someone, point them at this repository; they build it from their own files.
+
 ## Test
 
 ```bash

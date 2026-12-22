@@ -1,0 +1,6 @@
+The game files in this ROM (levels, pictures, sounds, music, rule tables and message text) were converted from
+game files that the person who built it already had. They belong to their respective owners. They are not covered
+by the GNU General Public License, and no permission to pass them on is given here.
+
+The program code is separate from them: it is under the GNU General Public License, version 2 or later, and its
+complete source travels with this ROM.

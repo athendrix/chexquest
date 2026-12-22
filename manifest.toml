@@ -1,9 +1,10 @@
 [rom]
 id = "com.hendrices.chexquest"
 name = "Chex Quest"
-version = "0.9.0"
+version = "0.9.1"
 abi = "0.1"
-license = "GPL-2.0-or-later"
+# the code is GPL; the game files packed with it are not, so the ROM as a whole must not count as free to share
+license = "GPL-2.0-or-later AND LicenseRef-Own-Game-Files"
 description = "The Chex Quest games, with drop-in co-op for up to four players."
 
 [requirements]
