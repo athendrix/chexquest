@@ -1,0 +1,10 @@
+build/
+*.wad
+*.WAD
+*.exe
+*.hall
+*.rune
+*.7z*
+*.iso
+*.pk3
+*.ipk3

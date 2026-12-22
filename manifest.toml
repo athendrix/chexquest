@@ -1,0 +1,47 @@
+[rom]
+id = "com.hendrices.chexquest"
+name = "Chex Quest"
+version = "0.1.0"
+abi = "0.1"
+license = "GPL-2.0-or-later"
+description = "The Chex Quest games, with drop-in co-op for up to four players."
+
+[requirements]
+memory_max_mb = 64
+graphics = "fb2d"
+inputs = ["gamepad"]
+tick_hz = 35            # Doom's own rate: the simulation is timed in these ticks
+
+[display]
+logical_size = [320, 200]
+scaling = "fit"
+
+[features]
+max_players = 4
+
+[session]
+server = "server.wasm"
+client = "client.wasm"
+deterministic = true
+command_max = 12
+view_max = 65536
+
+[[session.settings]]
+name = "friendly_fire"
+label = "Players can zorch each other"
+type = "bool"
+default = false
+
+[[session.settings]]
+name = "keep_gear"
+label = "Keep zorchers and keys after a restart"
+type = "bool"
+default = true
+
+[[session.settings]]
+name = "quick_start"
+label = "Skip the title: start this game at level 1 (0 = off)"
+type = "int"
+default = 0
+min = 0
+max = 3
