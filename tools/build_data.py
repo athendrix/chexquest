@@ -159,4 +159,4 @@ def main():
         for i, (e, m, *_) in enumerate(lv): geo.build({x: y for x, y in maps[f"E{e}M{m}"][1:]}, tex, flats, f"{ast}/cq4_{i + 1}.geo")
         print(f"cq4: {len(lv)} bonus levels")
 
-main()
+if __name__ == "__main__": main()

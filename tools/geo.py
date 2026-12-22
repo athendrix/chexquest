@@ -37,7 +37,7 @@ def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts, stacks=(), se
     for l in lines: out += struct.pack("<hhhhHH", *map(s16, l[:4]), l[4], l[5])
     for s in segs: out += struct.pack("<5fHHHH", *s)
     for s in subs: out += struct.pack("<5i", *s)
-    for n in nodes: out += struct.pack("<4f8h2I", *n)
+    for n in boxed(nodes, segs, subs, pv): out += struct.pack("<4f8h2I", *n)
     for p in pv: out += struct.pack("<2f", *p)
     for s in stacks: out += struct.pack("<2i4H", *s)
     for s in secx: out += struct.pack("<10f2h", *s)
@@ -45,8 +45,23 @@ def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts, stacks=(), se
     for s in leaves: out += struct.pack("<4f2H2f", *s)
     open(path, "wb").write(out)
 
-def pieces(verts, segs, subs, nodes):
-    """the convex floor polygon of each subsector; segs: (v1, v2, ..), subs: (count, first)"""
+def boxed(nodes, segs, subs, pv):
+    """The nodes, each side's box measured again. The maps' own boxes only hold the walls, which was enough when floors
+    were drawn as part of them. Ours are pieces that reach further, and were skipped while still in sight."""
+    def box(k):
+        if not k & 0x80000000: b = done[k]; return max(b[0], b[4]), min(b[1], b[5]), min(b[2], b[6]), max(b[3], b[7])
+        _, first, cnt, p, n = subs[k & 0x7fffffff]
+        at = pv[p:p + n] + [q for s in segs[first:first + cnt] for q in ((s[0], s[1]), (s[2], s[3]))]
+        if not at: return -32768, 32767, 32767, -32768  # nothing: any other box wins
+        x, y = [q[0] for q in at], [q[1] for q in at]
+        return s16(math.ceil(max(y))), s16(math.floor(min(y))), s16(math.floor(min(x))), s16(math.ceil(max(x)))
+    done = []
+    for n in nodes: done.append((*box(n[12]), *box(n[13])))  # children come first
+    return [(*n[:4], *b, *n[12:]) for n, b in zip(nodes, done)]
+
+def pieces(verts, segs, subs, nodes, cut):
+    """the convex floor polygon of each subsector; segs: (v1, v2, ..), subs: (count, first); cut(seg) = the two ends of
+    its line if it is a solid wall, else (None, None): between two rooms the partitions alone decide"""
     xs, ys = [v[0] for v in verts], [v[1] for v in verts]
     box = [(min(xs) - 64, min(ys) - 64), (min(xs) - 64, max(ys) + 64), (max(xs) + 64, max(ys) + 64), (max(xs) + 64, min(ys) - 64)]
     polys = [[] for _ in subs]; stack = [(len(nodes) - 1 if nodes else 0x80000000, box)]
@@ -55,13 +70,24 @@ def pieces(verts, segs, subs, nodes):
         if n & 0x80000000:
             n &= 0x7fffffff; cnt, first = subs[n]
             for s in segs[first:first + cnt]:
-                a, b = verts[s[0]], verts[s[1]]
-                if poly and (a != b): poly = clip(poly, a[0], a[1], b[0] - a[0], b[1] - a[1])
+                a, b = cut(s)  # the whole line: a short piece's rounded ends point slightly wrong and shave off floor
+                if poly and a and a != b: poly = clip(poly, a[0], a[1], b[0] - a[0], b[1] - a[1])
             polys[n] = clean(poly); continue
         x, y, dx, dy = nodes[n][:4]
         stack.append((nodes[n][12], clip(poly, x, y, dx, dy) if poly else poly))
         stack.append((nodes[n][13], clip(poly, x, y, -dx, -dy) if poly else poly))
     return polys
+
+def room(poly, walls, sector):
+    """The room a floor piece belongs to: that of its walls, unless they all face away from it, as a few maps have it.
+    Then it is the room behind them. walls: ((x1, y1), (x2, y2), room behind or None)"""
+    if not poly or not walls: return sector
+    for (x1, y1), (x2, y2), back in walls:
+        n = math.hypot(x2 - x1, y2 - y1)
+        if back is None or not n: return sector
+        ahead = [((x - x1) * (y2 - y1) - (y - y1) * (x2 - x1)) / n for x, y in poly]
+        if max(ahead) > .5 or min(ahead) > -2: return sector  # in front, or only a sliver
+    return walls[0][2]
 
 def build_map(m, tex, flats, path):
     """the same for a cq3.Map"""
@@ -72,9 +98,12 @@ def build_map(m, tex, flats, path):
     fx = lambda v: round(v * 65536); subs, nodes, P = m.k["subs"], m.k["nodes"], m.P
     real = [[e for e in s if e[2] is not None] for s in subs]; osub, oseg, pv, flat = [], [], [], []
     for s in real: flat.append((len(s), sum(c for c, _ in flat[-1:]) + (flat[-1][1] if flat else 0)))
-    polys = [clean([P[e[0]] for e in s]) for s in subs] if m.k["closed"] else pieces(P, [e for s in real for e in s], flat, nodes)
+    def cut(e):
+        l = m.L[e[2]]; return (None, None) if l["sideback"] >= 0 else (P[l["v1"]], P[l["v2"]])
+    polys = [clean([P[e[0]] for e in s]) for s in subs] if m.k["closed"] else pieces(P, [e for s in real for e in s], flat, nodes, cut)
     for s, (cnt, first), poly in zip(real, flat, polys):
-        osub.append((m.sector_of(s), first, cnt, len(pv), len(poly))); pv += poly
+        walls = [(P[a], P[b], m.S[bk]["sector"] if bk >= 0 else None) for a, b, l, d in s for bk in [m.L[l]["sidefront" if d else "sideback"]]]
+        osub.append((room(poly, walls, m.sector_of(s)), first, cnt, len(pv), len(poly))); pv += poly
         for a, b, l, d in s:
             ln = m.L[l]; sd, bk = (ln["sidefront"], ln["sideback"])[::1 - 2 * d]; o = P[ln["v2" if d else "v1"]]
             off = ((P[a][0] - o[0]) ** 2 + (P[a][1] - o[1]) ** 2) ** .5
@@ -103,12 +132,15 @@ def build(m, tex, flats, path):
     nodes = recs(m["NODES"], "<4h8h2H")
     kid = lambda k: (k & 0x7fff) | 0x80000000 if k & SUB else k
     nodes = [(*n[:12], kid(n[12]), kid(n[13])) for n in nodes]
-    polys = pieces(verts, segs, subs, nodes)
+    def cut(s):
+        l = lines[s[3]]; return (None, None) if l[2] & 4 else (verts[l[s[4]]], verts[l[1 - s[4]]])
+    polys = pieces(verts, segs, subs, nodes, cut)
     pv, osub, oseg = [], [], []
     t = lambda b: num.get(name(b), 0) if name(b) != "-" else 0
     for i, (cnt, first) in enumerate(subs):
         l = lines[segs[first][3]]; sd = l[5 + segs[first][4]]
-        osub.append((sides[sd][5], first, cnt, len(pv), len(polys[i]))); pv += polys[i]
+        walls = [(verts[g[0]], verts[g[1]], sides[lines[g[3]][6 - g[4]]][5] if lines[g[3]][2] & 4 else None) for g in segs[first:first + cnt]]
+        osub.append((room(polys[i], walls, sides[sd][5]), first, cnt, len(pv), len(polys[i]))); pv += polys[i]
     for s in segs:
         a, b, l = verts[s[0]], verts[s[1]], lines[s[3]]
         back = l[6 - s[4]] if (l[2] & 4) else 0xffff

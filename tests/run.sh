@@ -16,5 +16,13 @@ for s in $(seq "$N"); do build/test/stress build/rom "$s" "$T" > "build/test/$s.
 for i in "${!pids[@]}"; do wait "${pids[$i]}" || { bad=1; echo "seed $((i + 1)) FAILED"; }; done
 for g in "1 5" "2 5" "3 15"; do set -- $g; [ -f "build/rom/server/cq$1.wad" ] || continue
   build/test/stress build/rom sweep "$1" "$2" > "build/test/sweep$1.log" 2>&1 || { bad=1; echo "sweep $1 FAILED"; }; grep -h '^sweep' "build/test/sweep$1.log" || true; done
+# pictures: does hiding what walls cover ever lose something in sight, and does every floor have its pieces?
+gcc -O2 -std=gnu11 -w -Itests/inc -include tests/inc/client.h -include string.h -include math.h tests/draw.c engine/client/cl_data.c -lm -o build/test/draw
+rm -f build/test/draw_*.log
+for f in build/rom/assets/cq*_*.geo; do b="$(basename "$f" .geo)"; b="${b#cq}"; echo "${b%_*} ${b#*_}"; done |
+  xargs -P "$(nproc)" -L1 sh -c 'build/test/draw build/rom "$0" "$1" 600 > "build/test/draw_$0_$1.log" 2>&1' || { bad=1; echo "views FAILED:"; grep -h '^draw' build/test/draw_*.log | grep -v ': ok'; }
+echo "views: $(cat build/test/draw_*.log | grep -c ': ok') levels ok"
+python3 -I tests/holes.py build/rom/assets/cq*_*.geo > build/test/holes.log || { bad=1; echo "floors FAILED:"; grep -v ' ok' build/test/holes.log; }
+echo "floors: $(grep -c ' ok' build/test/holes.log) levels ok"
 grep -hE '^(seed|levels)' build/test/*.log || true
 exit $bad

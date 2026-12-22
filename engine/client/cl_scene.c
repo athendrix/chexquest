@@ -64,6 +64,9 @@ static float Rel(float x, float y) { /* angle from the view direction, left = po
   while (a < -PI) a += 2 * PI;
   return a;
 }
+/* How wide something looks from its left edge at `hi` to its right edge at `lo`. It is never more than half a turn, so
+ * just below zero is an edge-on wall and a rounding error. Taking that for a full turn blacked out all behind it. */
+static float Width(float hi, float lo) { float d = hi - lo; return d >= 0 ? d : d < -PI ? d + 2 * PI : 0; }
 static int Visible(float lo, float hi) { return RangeVisible(lo, hi) || RangeVisible(lo + 2 * PI, hi + 2 * PI); }
 static int BoxVisible(const int16_t *b) { /* top, bottom, left, right */
   float t = b[0], bo = b[1], l = b[2], r = b[3];
@@ -74,8 +77,7 @@ static int BoxVisible(const int16_t *b) { /* top, bottom, left, right */
     {{0, 1, 1, 0}, {0, 1, 0, 0}, {1, 1, 0, 0}}, {{0, 0, 1, 0}, {0, 0, 0, 0}, {1, 1, 0, 1}}, {{0, 0, 1, 1}, {1, 0, 1, 1}, {1, 0, 0, 1}}};
   const uint8_t *k = c[ex][ey];
   x1 = k[0] ? r : l; y1 = k[1] ? t : bo; x2 = k[2] ? r : l; y2 = k[3] ? t : bo;
-  float hi = Rel(x1, y1), d = hi - Rel(x2, y2);
-  if (d < 0) d += 2 * PI;
+  float hi = Rel(x1, y1), d = Width(hi, Rel(x2, y2));
   return Visible(hi - d, hi);
 }
 
@@ -158,8 +160,7 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
   /* front side only: the viewer is to its right */
   float dx = s->x2 - s->x1, dy = s->y2 - s->y1;
   if ((cam.x - s->x1) * dy - (cam.y - s->y1) * dx <= 0) return;
-  float hi = Rel(s->x1, s->y1), d = hi - Rel(s->x2, s->y2);
-  if (d < 0) d += 2 * PI;
+  float hi = Rel(s->x1, s->y1), d = Width(hi, Rel(s->x2, s->y2));
   if (!Visible(hi - d, hi)) return;
 
   if (mapped) mapped[s->line] = 1;
@@ -190,14 +191,14 @@ static void DrawSeg(const gseg_t *s, const heights_t *f) {
     int skies = f->s->ceilingpic == skyflat && b.s->ceilingpic == skyflat;
     if (bc1 < c1 || bc2 < c2) {
       if (skies) { Wall(PASS_SKYDEPTH, s, 0, bc1, c1, bc2, c2, 0, 0, 0, 255, 255); anysky = 1; }
-      else if (side->top) {
-        int pic = AnimatedPic(side->top, tics);
+      else if (side->top || b.s->ceilingpic != skyflat) { /* no picture named: the ceiling's own fills the gap, as it did in Doom */
+        int pic = AnimatedPic(side->top ? side->top : b.s->ceilingpic, tics);
         float lo1 = bc1 > f1 ? bc1 : f1, lo2 = bc2 > f2 ? bc2 : f2;
         LitWall(s, here, pic, lo1, c1, lo2, c2, (line->flags & DONTPEGTOP ? f->c : b.c + pics[pic].h) + yoff + x->dy[0], u + x->dx[0], len, contrast);
       }
     }
-    if ((bf1 > f1 || bf2 > f2) && side->bottom) {
-      int pic = AnimatedPic(side->bottom, tics);
+    if ((bf1 > f1 || bf2 > f2) && (side->bottom || b.s->floorpic != skyflat)) {
+      int pic = AnimatedPic(side->bottom ? side->bottom : b.s->floorpic, tics);
       float hi1 = bf1 < c1 ? bf1 : c1, hi2 = bf2 < c2 ? bf2 : c2;
       LitWall(s, here, pic, f1, hi1, f2, hi2, (line->flags & DONTPEGBOTTOM ? f->c : b.f) + yoff + x->dy[2], u + x->dx[2], len, contrast);
     }
@@ -254,7 +255,12 @@ static void DrawSubsector(const gsub_t *s) {
         Flat(s, &c, 0, LightAt(s->sector, p->x, p->y, FLOORAT(c, p->x, p->y)), k->alpha);
     }
   }
-  for (int i = 0; i < s->nsegs; i++) DrawSeg(&geo.segs[s->firstseg + i], &h);
+  for (int i = 0; i < s->nsegs; i++) {
+    const gseg_t *g = &geo.segs[s->firstseg + i];
+    int own = now.side[g->side].sector; /* a few pieces have a wall of the room next door */
+    if (own == s->sector) DrawSeg(g, &h);
+    else { heights_t o = Heights(own); DrawSeg(g, &o); }
+  }
 }
 static int NodeSide(const gnode_t *n, float x, float y) { return (x - n->x) * n->dy - (y - n->y) * n->dx < 0; }
 static void DrawNode(uint32_t n) {

@@ -142,7 +142,7 @@ void SoftFrame(void) {
     for (int i = 0; lut && i < LEVELS * 256; i++) {
       uint32_t px = 0xff000000;
       for (int k = 0; k < 3; k++) px |= (uint32_t)((float)lut[3 * i + k] * (1 - cam.tint[3]) + cam.tint[k] * 255 * cam.tint[3]) << (8 * k);
-      shade[0][i] = px;
+      shade[i / 256][i % 256] = px;
     }
   }
   for (int i = 0; i < screenw * screenh; i++) { fb[i] = 0xff000000; zb[i] = 0; }

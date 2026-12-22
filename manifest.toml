@@ -1,7 +1,7 @@
 [rom]
 id = "com.hendrices.chexquest"
 name = "Chex Quest"
-version = "0.9.2"
+version = "0.9.3"
 abi = "0.1"
 # the code is GPL; the Chex Quest files are freeware. Levels from other games never go in here: see build.sh
 license = "GPL-2.0-or-later AND LicenseRef-Redistributable-Chex-Quest-Freeware"
