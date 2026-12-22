@@ -51,6 +51,7 @@ typedef struct {
   char message[64];
   uint16_t totalkills, totalitems, totalsecret;
   uint8_t more, next;                  /* more: another level or game follows */
+  uint8_t slide[2];                    /* how far the sliding doors have opened */
   cq_mate mates[CQ_PLAYERS];
 } cq_view;
 

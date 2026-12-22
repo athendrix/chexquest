@@ -13,6 +13,7 @@
 #include "p_local.h"
 #include "../engine/shared.h"
 #include "g_game.h"
+#include "../engine/server/sv_ext.h"
 
 static const char *root;
 static int active[4];
@@ -97,6 +98,28 @@ static int Sweep(int g, int count) {
     }
     if (had) printf("sweep boss, level %d: %d beaten, %s\n", l, had, ended ? "level ends" : moved ? "way opens" : "NOTHING HAPPENS");
     if (had && !ended && !moved) return 1;
+  }
+  /* the sliding doors: shut they stop people, used they open, and they shut again but never on anyone */
+  if (g == 2 && count >= 11) {
+    int shut = 0, open = 0, held = 0, again = 0;
+    for (int t = 0; t < 1200; t++) {
+      memset(cmd, 0, sizeof cmd);
+      if (t == 2) cmd[0].menu = CQC_QUIT;
+      if (t == 6) { cmd[0].buttons = CQB_START; cmd[0].game = 2; cmd[0].level = 11; cmd[0].skill = 0; }
+      if (t > 8 && gamestate == GS_LEVEL && players[0].mo) {
+        mobj_t *me = players[0].mo; players[0].health = me->health = 100;
+        fixed_t x = -960 * FRACUNIT, y = 640 * FRACUNIT, in = -884 * FRACUNIT;
+        if (t == 20) { P_TeleportMove(me, x, y); me->angle = 0; shut = SV_SlideBlocks(me, in, y); }
+        if (t == 30) SV_SlideUse(me, in, y);
+        if (t == 120) { open = sv_slide[0] > 100 && !SV_SlideBlocks(me, in, y); P_TeleportMove(me, in, y); }
+        if (t == 700) { held = sv_slide[0] > 0; P_TeleportMove(me, x, y); }
+        if (t == 1190) again = !sv_slide[0] && SV_SlideBlocks(me, in, y);
+        me->momx = me->momy = 0;
+      }
+      alarm(5); valhalla_server_tick();
+    }
+    printf("sweep sliding doors: shut %d, opens %d, waits for people %d, shuts again %d\n", shut, open, held, again);
+    if (!shut || !open || !held || !again) return 1;
   }
   for (int i = NUMSTATES; i < NUMSTATES + cq_xstates; i++) extra += used[i];
   printf("sweep game %d: %d/%d levels, %d woken, %d zorched, %d of %d extra states used\n", g + 1, __builtin_popcountll(visited[g]), count, woken, zorched, extra, cq_xstates);

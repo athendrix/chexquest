@@ -133,7 +133,9 @@ def build(lumps, path, extra=(), skies=("SKY1",), moving=()):
     dist = ((pal[:, None] - pal[None]) ** 2).sum(2) + np.eye(256, dtype=int) * 10 ** 9
     hole = int(np.unravel_index(dist.argmin(), dist.shape)[1]); twin = int(dist[hole].argmin())
     fix = lambda a: np.where(a == hole, twin, a).astype(np.int16)
-    lut = pal[cmap].astype(np.uint8)
+    # the 32 light levels keep their true colour (the old table fades blue to grey, and the keys are told apart by colour);
+    # the two after them are special effects and stay as they are
+    lut = pal[cmap]; lut[:32] = (pal[None] * (32 - np.arange(32))[:, None, None] + 16) // 32; lut = lut.astype(np.uint8)
     pk = Pack()
     tex = textures(lumps); tnames = [n for n, _ in tex]
     ntex = len(tex)

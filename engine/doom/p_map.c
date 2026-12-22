@@ -478,6 +478,9 @@ P_CheckPosition
 	    if (!P_BlockLinesIterator (bx,by,PIT_CheckLine))
 		return false;
 
+    if (SV_SlideBlocks (thing, x, y))	// Valhalla
+	return false;
+
     return true;
 }
 
@@ -970,6 +973,9 @@ boolean PTR_ShootTraverse (intercept_t* in)
     fixed_t		thingtopslope;
     fixed_t		thingbottomslope;
 		
+    if (cq_ext && SV_SlideCuts (trace.x, trace.y, trace.x + FixedMul (trace.dx, in->frac), trace.y + FixedMul (trace.dy, in->frac)))
+	return false;	// Valhalla: a sliding door is in the way
+
     if (in->isaline)
     {
 	li = in->d.line;
@@ -1221,6 +1227,9 @@ void P_UseLines (player_t*	player)
     x2 = x1 + (USERANGE>>FRACBITS)*finecosine[angle];
     y2 = y1 + (USERANGE>>FRACBITS)*finesine[angle];
 	
+    if (SV_SlideUse (player->mo, x2, y2))	// Valhalla
+	return;
+
     P_PathTraverse ( x1, y1, x2, y2, PT_ADDLINES, PTR_UseTraverse );
 }
 

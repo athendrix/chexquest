@@ -17,6 +17,11 @@ static const int32_t *animorder;
 static int16_t *animof; /* picture -> 1 + its animation */
 static const struct named { char name[8]; int32_t pic; } *names;
 
+/* The pictures come in a piece per tick, beside the ones in use, so nothing stutters while they load. */
+enum { PIECE = 1 << 20 };
+static struct { int game; int32_t h[16]; uint8_t *tables, *pages; int64_t head, bytes, got; char path[32]; } next = {.game = -1};
+static void DropNext(void) { free(next.tables); free(next.pages); next.tables = next.pages = NULL; next.game = -1; }
+static int UseNext(void);
 int LoadGame(int game) {
   char path[32];
   int32_t h[16];
@@ -29,7 +34,9 @@ int LoadGame(int game) {
     levelsof = game;
   }
   if (levels.art) game = levels.art - 1;
-  if (game == gamenow) return 1;
+  if (game == gamenow) { DropNext(); return LOAD_DONE; }
+  if (game == next.game) return LOAD_WAIT;
+  DropNext();
   snprintf(path, sizeof path, "assets/cq%d.pics", game + 1);
   int64_t size = vh_asset_size(path);
   if (size < (int64_t)sizeof h || vh_asset_read_at(path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "CQA2", 4) || h[1] != PAGE) return 0;
@@ -37,11 +44,28 @@ int LoadGame(int game) {
   int64_t bytes = (int64_t)PAGE * (PAGE * (h[2] - 1) + h[3]), head = size - bytes;
   int64_t need = 64 + 16LL * h[4] + 8LL * h[7] + 2LL * (h[8] + (h[8] & 1)) + 12LL * h[9] + 16LL * h[10] + 4LL * h[15] + LEVELS * 768;
   if (head < need) return 0;
+  next.tables = malloc((size_t)head);
+  next.pages = calloc((size_t)h[2], PAGE * PAGE);
+  if (!next.tables || !next.pages || vh_asset_read_at(path, 0, next.tables, (size_t)head) != head) { DropNext(); return 0; }
+  memcpy(next.h, h, sizeof h); memcpy(next.path, path, sizeof path);
+  next.head = head; next.bytes = bytes; next.got = 0; next.game = game;
+  return LOAD_WAIT;
+}
+int LoadMore(void) { /* the next piece of what LoadGame asked for */
+  if (next.game < 0) return LOAD_DONE;
+  int64_t n = next.bytes - next.got < PIECE ? next.bytes - next.got : PIECE;
+  if (vh_asset_read_at(next.path, next.head + next.got, next.pages + next.got, (size_t)n) != n) { DropNext(); return 0; }
+  next.got += n;
+  if (next.got < next.bytes) return LOAD_WAIT;
+  return UseNext();
+}
+static int UseNext(void) {
+  const int32_t *h = next.h;
+  int game = next.game;
   free(tables); free(pagedata);
+  tables = next.tables; pagedata = next.pages;
+  next.tables = next.pages = NULL; next.game = -1;
   gamenow = -1;
-  tables = malloc((size_t)head);
-  pagedata = calloc((size_t)h[2], PAGE * PAGE);
-  if (!tables || !pagedata || vh_asset_read_at(path, 0, tables, (size_t)head) != head || vh_asset_read_at(path, head, pagedata, (size_t)bytes) != bytes) return 0;
   numpages = h[2]; lastrows = h[3]; numpics = h[4]; texfirstflat = h[5]; nsprites = h[7]; nframes = h[8]; nnames = h[9]; nanims = h[10];
   skies[0] = h[11]; skies[1] = h[14] & 65535; skies[2] = h[14] >> 16; skyflat = h[12]; hole = h[13] & 255;
   uint8_t *p = tables + 64;
@@ -65,7 +89,7 @@ int LoadGame(int game) {
   }
   gamenow = game;
   geo.nsectors = 0;
-  return 1;
+  return LOAD_DONE;
 }
 
 int LoadedGame(void) { return gamenow; }
@@ -89,17 +113,17 @@ int LoadLevelGeo(int game, int level) {
   char path[32];
   snprintf(path, sizeof path, "assets/cq%d_%d.geo", game + 1, level);
   int64_t size = vh_asset_size(path);
-  if (size < 40 || size > 64 << 20) return 0;
+  if (size < 52 || size > 64 << 20) return 0;
   free(geobuf);
   geobuf = malloc((size_t)size);
   geo.nsectors = 0;
-  if (!geobuf || vh_asset_read_at(path, 0, geobuf, (size_t)size) != size || memcmp(geobuf, "CQG2", 4)) return 0;
+  if (!geobuf || vh_asset_read_at(path, 0, geobuf, (size_t)size) != size || memcmp(geobuf, "CQG3", 4)) return 0;
   struct geo g;
-  memcpy(&g, geobuf + 4, 36);
-  int64_t need = 40;
-  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints, g.nstacks}, sizes[] = {40, 12, 12, 28, 20, 40, 8, 16};
-  void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points, (void **)&g.stacks};
-  for (int i = 0; i < 8; i++) {
+  memcpy(&g, geobuf + 4, 48);
+  int64_t need = 52;
+  const int counts[] = {g.nsectors, g.nsides, g.nlines, g.nsegs, g.nsubs, g.nnodes, g.npoints, g.nstacks, g.nsecx, g.nsidex, g.nleaves}, sizes[] = {40, 12, 12, 28, 20, 40, 8, 16, 44, 24, 28};
+  void **out[] = {(void **)&g.sectors, (void **)&g.sides, (void **)&g.lines, (void **)&g.segs, (void **)&g.subs, (void **)&g.nodes, (void **)&g.points, (void **)&g.stacks, (void **)&g.secx, (void **)&g.sidex, (void **)&g.leaves};
+  for (int i = 0; i < 11; i++) {
     if (counts[i] < 0 || counts[i] > 1 << 20) return 0;
     *out[i] = geobuf + need;
     need += (int64_t)counts[i] * sizes[i];
@@ -119,6 +143,8 @@ int LoadLevelGeo(int game, int level) {
     const gstack_t *k = &g.stacks[i];
     if (k->target < (i ? k[-1].target : 0) || k->target >= g.nsectors || k->control < 0 || k->control >= g.nsectors) return 0;
   }
+  if ((g.nsecx && g.nsecx != g.nsectors) || (g.nsidex && g.nsidex != g.nsides)) return 0;
+  for (int i = 0; i < g.nleaves; i++) if (g.leaves[i].leaf > 1) return 0;
   static int *first;
   free(first);
   if (!(first = malloc(((size_t)g.nsectors + 1) * sizeof *first))) return 0;
@@ -127,4 +153,4 @@ int LoadLevelGeo(int game, int level) {
   geo = g;
   return 1;
 }
-_Static_assert(sizeof(gsector_t) == 40 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 40 && sizeof(gstack_t) == 16 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");
+_Static_assert(sizeof(gsector_t) == 40 && sizeof(gside_t) == 12 && sizeof(gline_t) == 12 && sizeof(gseg_t) == 28 && sizeof(gsub_t) == 20 && sizeof(gnode_t) == 40 && sizeof(gstack_t) == 16 && sizeof(gsecx_t) == 44 && sizeof(gsidex_t) == 24 && sizeof(gleaf_t) == 28 && sizeof(pic_t) == 16 && sizeof(vertex_t) == 32, "file layouts");

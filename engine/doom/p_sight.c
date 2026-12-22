@@ -414,6 +414,9 @@ P_CheckSight
     strace.dx = t2->x - t1->x;
     strace.dy = t2->y - t1->y;
 
+    if (SV_SlideCuts (t1->x, t1->y, t2->x, t2->y))	// Valhalla
+	return false;
+
     // the head node is the last node output
     return P_CrossBSPNode (numnodes-1);	
 }

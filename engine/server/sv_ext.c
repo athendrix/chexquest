@@ -48,6 +48,10 @@ static int nstacks, nacts, nnames, ntags, *block32, nblock32;
 static short *names;
 static struct { int tag, sector; } *tags;
 static struct { unsigned short first, count; } *deaths; static int ndeaths;
+static struct { int sector, dx, dy; } *carry; static int ncarry;
+static struct { int x1, y1, x2, y2, sx, sy, dist, speed, wait, id; } *leaf; static int nleaf;
+static struct { int at, dir, wait; degenmobj_t origin; } slide[2];
+uint8_t sv_slide[2];
 static short *thingid; /* teleport spots by id */
 static fixed_t (*spot)[3]; static angle_t *spotangle; static int nspots;
 
@@ -123,6 +127,7 @@ static void Need(int ok, const char *what) { if (!ok) I_Error("map: bad %s", wha
 int SV_ExtLoad(int lump) {
   char magic[4] = {0};
   cq_ext = 0;
+  nleaf = ncarry = 0; memset(slide, 0, sizeof slide); memset(sv_slide, 0, sizeof sv_slide);
   if (W_LumpLength(lump) == 4) W_ReadLump(lump, magic);
   if (memcmp(magic, "CQX1", 4)) return 0;
   cq_ext = 1;
@@ -229,6 +234,14 @@ int SV_ExtLoad(int lump) {
   for (int i = 0; i < ntags; i++) Need(tags[i].sector >= 0 && tags[i].sector < numsectors, "tag");
   deaths = Table(lump + ML_BLOCKMAP + 5, 4, &ndeaths);
   for (int i = 0; i < ndeaths; i++) Need(deaths[i].first + deaths[i].count <= nacts, "script");
+  carry = Table(lump + ML_BLOCKMAP + 6, 12, &ncarry);
+  for (int i = 0; i < ncarry; i++) Need(carry[i].sector >= 0 && carry[i].sector < numsectors, "conveyor");
+  leaf = Table(lump + ML_BLOCKMAP + 7, 40, &nleaf);
+  Need(nleaf <= 2, "sliding doors");
+  for (int i = 0; i < nleaf; i++) {
+    Need(leaf[i].dist > 0 && leaf[i].dist < 256 && leaf[i].speed > 0 && leaf[i].speed < 64 && abs(leaf[i].sx) + abs(leaf[i].sy) == 1, "sliding door");
+    slide[i].origin.x = leaf[i].x1 / 2 + leaf[i].x2 / 2; slide[i].origin.y = leaf[i].y1 / 2 + leaf[i].y2 / 2;
+  }
   return 1;
 }
 
@@ -312,7 +325,9 @@ static int Busy(int tag) {
   for (int i = 0; i < ntags; i++) if (tags[i].tag == tag && sectors[tags[i].sector].specialdata) return 1;
   return 0;
 }
-static void SetTexture(int id, int back, int where, int tex) { /* where: 0 top, 1 middle, 2 bottom */
+static void SlideOpen(void);
+#define SetTexture SV_SetLineTexture
+void SetTexture(int id, int back, int where, int tex) { /* where: 0 top, 1 middle, 2 bottom */
   for (int i = 0; i < numlines; i++) {
     if (xl[i].id != id || lines[i].sidenum[back & 1] < 0) continue;
     side_t *s = &sides[lines[i].sidenum[back & 1]];
@@ -357,6 +372,8 @@ static int Act(const action_t_ *a, line_t *l, mobj_t *m, int side, int r, int *d
       SetTexture(tag, 0, 0, Name(a->a));
       for (int i = 0; i < NRUN; i++) if (!restore[i].active || restore[i].id == tag) { restore[i].active = 1; restore[i].id = tag; restore[i].tex = Name(a->b); restore[i].tag = a->c; break; }
       return 0;
+    case A_POLY_SLIDE: SlideOpen(); *did = 1; return 0;
+    case A_SOUND: if (a->a > 0 && a->a < NUMSFX) S_StartSound(m, a->a); *did = 1; return 0;
     case A_DELAY: run[r].wait = (short)(a->a > 0 && a->a < 32767 ? a->a : 1); return 1;
     case A_WAIT_MOVING: run[r].movetag = (short)tag; return 1;
     case A_IF_NONE_LEFT: /* the big slime this waits for: go on only when none is standing */
@@ -386,7 +403,7 @@ static int Act(const action_t_ *a, line_t *l, mobj_t *m, int side, int r, int *d
       case A_PLAT_UP: { fixed_t up = P_FindHighestFloorSurrounding(s); Move(s, 0, 1, f, up > f ? up : f, a->a, a->b, MV_RETURN, sfx_pstart); break; }
       case A_PLAT_PERPETUAL: Move(s, 0, -1, P_FindLowestFloorSurrounding(s) + a->c * FRACUNIT, P_FindHighestFloorSurrounding(s) > f ? P_FindHighestFloorSurrounding(s) : f, a->a, a->b, MV_FOREVER, sfx_pstart); break;
       case A_LIGHT: s->lightlevel = (short)(a->a < 0 ? 0 : a->a > 255 ? 255 : a->a); break;
-      default: break; /* sliding walls, music and sounds are not in yet */
+      default: break;
     }
   }
   return 0;
@@ -425,6 +442,80 @@ int SV_Trigger(line_t *l, int side, mobj_t *m, int how) {
   if (did && !(x->when & XT_REPEAT)) l->special = 0;
   return 1;
 }
+/* ---- sliding doors: both leaves of a pair open together, wait, and close unless someone is in the way */
+static void SlideBox(int i, int at, fixed_t b[4]) {
+  fixed_t dx = leaf[i].sx * at * FRACUNIT, dy = leaf[i].sy * at * FRACUNIT;
+  b[0] = leaf[i].x1 + dx; b[1] = leaf[i].y1 + dy; b[2] = leaf[i].x2 + dx; b[3] = leaf[i].y2 + dy;
+}
+static int InBox(const fixed_t b[4], fixed_t x, fixed_t y, fixed_t r) { return x + r > b[0] && x - r < b[2] && y + r > b[1] && y - r < b[3]; }
+int SV_SlideBlocks(const mobj_t *m, fixed_t x, fixed_t y) {
+  if (!cq_ext) return 0;
+  for (int i = 0; i < nleaf; i++) {
+    fixed_t b[4];
+    SlideBox(i, slide[i].at, b);
+    if (InBox(b, x, y, m->radius) && !InBox(b, m->x, m->y, m->radius)) return 1; /* whoever is in it may leave */
+  }
+  return 0;
+}
+int SV_SlideCuts(fixed_t x1, fixed_t y1, fixed_t x2, fixed_t y2) {
+  if (!cq_ext) return 0;
+  for (int i = 0; i < nleaf; i++) {
+    fixed_t b[4];
+    SlideBox(i, slide[i].at, b);
+    double lo = 0, hi = 1, p[2] = {x1, y1}, d[2] = {(double)x2 - x1, (double)y2 - y1};
+    int out = 0;
+    for (int k = 0; k < 2; k++) {
+      if (d[k] == 0) { out |= p[k] <= b[k] || p[k] >= b[k + 2]; continue; }
+      double t0 = (b[k] - p[k]) / d[k], t1 = (b[k + 2] - p[k]) / d[k];
+      if (t0 > t1) { double t = t0; t0 = t1; t1 = t; }
+      if (t0 > lo) lo = t0;
+      if (t1 < hi) hi = t1;
+    }
+    if (!out && lo < hi) return 1;
+  }
+  return 0;
+}
+static void SlideOpen(void) {
+  for (int i = 0; i < nleaf; i++) {
+    if (slide[i].dir != 1 && slide[i].at < leaf[i].dist && !i) S_StartSound(&slide[i].origin, sfx_doropn);
+    slide[i].dir = 1; slide[i].wait = leaf[i].wait;
+  }
+}
+int SV_SlideUse(mobj_t *m, fixed_t x2, fixed_t y2) {
+  if (!cq_ext || !m->player || !SV_SlideCuts(m->x, m->y, x2, y2)) return 0;
+  SlideOpen();
+  return 1;
+}
+static void SlideTick(void) {
+  int blocked = 0, closing = 0;
+  for (int i = 0; i < nleaf; i++) {
+    if (slide[i].dir > 0) {
+      slide[i].at += leaf[i].speed;
+      if (slide[i].at >= leaf[i].dist) { slide[i].at = leaf[i].dist; if (slide[i].wait-- <= 0) { slide[i].dir = -1; if (!i) S_StartSound(&slide[i].origin, sfx_dorcls); } }
+    }
+    closing |= slide[i].dir < 0;
+  }
+  if (closing) {
+    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next) {
+      if (t->function.acp1 != (actionf_p1)P_MobjThinker || !(((mobj_t *)t)->flags & MF_SOLID)) continue;
+      for (int i = 0; i < nleaf; i++) {
+        fixed_t b[4];
+        SlideBox(i, slide[i].at > leaf[i].speed ? slide[i].at - leaf[i].speed : 0, b);
+        blocked |= InBox(b, ((mobj_t *)t)->x, ((mobj_t *)t)->y, ((mobj_t *)t)->radius);
+      }
+    }
+    if (blocked) SlideOpen();
+    else for (int i = 0; i < nleaf; i++) { slide[i].at -= leaf[i].speed; if (slide[i].at <= 0) slide[i].at = slide[i].dir = 0; }
+  }
+  for (int i = 0; i < 2; i++) sv_slide[i] = (uint8_t)(i < nleaf ? slide[i].at : 0);
+}
+static void CarryTick(void) {
+  for (int i = 0; i < ncarry; i++)
+    for (mobj_t *m = sectors[carry[i].sector].thinglist; m; m = m->snext) {
+      if (m->z > m->floorz || m->flags & (MF_NOGRAVITY | MF_NOCLIP | MF_SPAWNCEILING)) continue;
+      m->momx += carry[i].dx; m->momy += carry[i].dy;
+    }
+}
 void SV_Died(mobj_t *m) {
   int d = m->cq_death, r = 0;
   if (!cq_ext || !d || d > ndeaths) return;
@@ -436,6 +527,7 @@ void SV_Died(mobj_t *m) {
 }
 void SV_ExtTick(void) {
   if (!cq_ext) return;
+  SlideTick(); CarryTick();
   for (int i = 0; i < NRUN; i++) {
     if (run[i].active && run[i].wait > 0 && --run[i].wait == 0) Run(i, NULL, 0);
     else if (run[i].active && run[i].movetag && !Busy(run[i].movetag)) { run[i].movetag = 0; Run(i, NULL, 0); }

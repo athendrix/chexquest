@@ -268,7 +268,7 @@ static void Finale(void) {
   float cx = (float)screenw / 2, h = (float)screenh;
   TitlePicture("CREDIT", 60);
   Centred("You did it!", cx, h * .4f, S * 2.2f, 255);
-  Centred(now.v.more ? "The quest goes on..." : "Every quest is complete. Well played!", cx, h * .4f + 26 * S, S * 1.1f, 255);
+  Centred(now.v.more ? "The quest goes on..." : "Every quest is complete!", cx, h * .4f + 26 * S, S * 1.1f, 255);
   Ready(h - 14 * S);
 }
 
@@ -280,6 +280,7 @@ void DrawHud(void) {
   if (!now.valid || now.v.state == CQS_TITLE) { Title(); return; }
   if (now.v.state == CQS_INTERMISSION) { Intermission(); return; }
   if (now.v.state == CQS_FINALE) { Finale(); return; }
+  if (!geo.nsectors) { DrawFill(DARK, 0, 0, (float)screenw, (float)screenh, 255); Centred("Loading", (float)screenw / 2, (float)screenh / 2, S, 255); return; }
   if (mapopen) Map();
   if (menuopen) Pause(); else Status();
 }

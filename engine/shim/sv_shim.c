@@ -101,23 +101,41 @@ void SV_OpenWad(const char *path) {
   if (vh_asset_read_at(path, h[2], dir, numlumps * sizeof *dir) != (int64_t)(numlumps * sizeof *dir))
     I_Error("short directory in %s", path);
 }
+/* Each level is a file of its own: big files are slow to read a piece of. Its lumps are numbered from LV. */
+enum { LV = 1 << 17, MAXLV = 32 };
+static dirent_t lvdir[MAXLV];
+static int nlv;
+static char lvpath[32];
+void SV_OpenLevel(const char *path) {
+  int32_t h[3];
+  snprintf(lvpath, sizeof lvpath, "%s", path);
+  nlv = 0;
+  if (vh_asset_read_at(path, 0, h, 12) != 12) I_Error("missing %s", path);
+  if (h[1] <= 0 || h[1] > MAXLV || vh_asset_read_at(path, h[2], lvdir, h[1] * sizeof *lvdir) != (int64_t)(h[1] * sizeof *lvdir)) I_Error("bad directory in %s", path);
+  nlv = h[1];
+}
+static const dirent_t *Entry(lumpindex_t l) {
+  if (l >= LV && l < LV + nlv) return &lvdir[l - LV];
+  if (l < 0 || (unsigned)l >= numlumps) I_Error("lump %d out of range", l);
+  return &dir[l];
+}
 lumpindex_t W_CheckNumForName(const char *name) {
   for (int i = (int)numlumps - 1; i >= 0; i--)
     if (!strncasecmp(dir[i].name, name, 8)) return i;
   return -1;
 }
 lumpindex_t W_GetNumForName(const char *name) {
+  for (int k = 0; k < nlv; k++) if (!strncasecmp(lvdir[k].name, name, 8)) return LV + k;
   int i = W_CheckNumForName(name);
   if (i < 0) I_Error("no lump %.8s in %s", name, wadpath);
   return i;
 }
 int W_LumpLength(lumpindex_t l) {
-  if (l < 0 || (unsigned)l >= numlumps) I_Error("lump %d out of range", l);
-  return dir[l].size;
+  return Entry(l)->size;
 }
 void W_ReadLump(lumpindex_t l, void *dst) {
   int n = W_LumpLength(l);
-  if (n && vh_asset_read_at(wadpath, dir[l].pos, dst, n) != n) I_Error("cannot read lump %d", l);
+  if (n && vh_asset_read_at(l >= LV ? lvpath : wadpath, Entry(l)->pos, dst, n) != n) I_Error("cannot read lump %d", l);
 }
 /* A lump in the unused end of the arena, good until the next call. One read each: the
  * console checks a whole chunk of the ROM per read, so many small ones are slow. */

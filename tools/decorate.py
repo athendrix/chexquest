@@ -7,7 +7,7 @@ src = lambda n: re.sub(r"/\*.*?\*/", "", re.sub(r"//[^\n]*", "", open(HERE + n, 
 FIELDS = "doomednum spawnstate spawnhealth seestate seesound reactiontime attacksound painstate painchance painsound meleestate missilestate deathstate xdeathstate deathsound speed radius height mass damage activesound flags raisestate".split()
 LABEL = dict(spawn="spawnstate", see="seestate", pain="painstate", melee="meleestate", missile="missilestate", death="deathstate", xdeath="xdeathstate", **{"raise": "raisestate"})
 # same order as the list in engine/server/sv_rules.c
-ACTIONS = "- A_Look A_Chase A_FaceTarget A_Pain A_Scream A_XScream A_NoBlocking A_Explode A_SkullAttack A_Hoof A_Metal A_SpidRefire A_CustomMeleeAttack A_CustomComboAttack A_CustomMissile".split()
+ACTIONS = "- A_Look A_Chase A_FaceTarget A_Pain A_Scream A_XScream A_NoBlocking A_Explode A_SkullAttack A_Hoof A_Metal A_SpidRefire A_CustomMeleeAttack A_CustomComboAttack A_CustomMissile ACS_NamedExecute".split()
 FLAGS = {"solid": 2, "shootable": 4, "nogravity": 0x200, "spawnceiling": 0x100, "noblockmap": 0x10, "noblood": 0x80000}
 # GZDoom's own classes that the definitions build on -> the engine's things
 BASE = dict(LostSoul="SKULL", Cacodemon="HEAD", BaronOfHell="BRUISER", Cyberdemon="CYBORG", SpiderMastermind="SPIDER", DoomImpBall="TROOPSHOT", CacodemonBall="HEADSHOT", BaronBall="BRUISERSHOT")
@@ -46,9 +46,9 @@ def actors(text):
         out[m[1]] = dict(parent=m[2], replaces=m[3], num=int(m[4]) if m[4] else None, props={k: int(v) for k, v in props.items()}, flags=flags, states=st[1] if st else "")
     return out
 
-def compile(text, rules, note):
+def compile(text, rules, note, faces={}):
     """rules: rules.bin's bytes -> (cq3.rul bytes, extra sprite names)"""
-    k, vanilla = tables(); defs = actors(text); nst, nmo = struct.unpack_from("<ii", rules, 4)
+    names = sorted({t for _, t in faces.values()}); k, vanilla = tables(); defs = actors(text); nst, nmo = struct.unpack_from("<ii", rules, 4)
     exe = [dict(zip(FIELDS, struct.unpack_from("<23i", rules, 12 + 24 * nst + 92 * i))) for i in range(nmo)]
     import atlas
     sprites = atlas.sprite_names(); known = len(sprites); states, done, things = [], {}, []
@@ -87,11 +87,15 @@ def compile(text, rules, note):
             m = re.match(r"(\S+)\s+(\S+)\s+(?:random\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|(-?\d+))(.*)", ln, re.I)
             if not m: note(f"actor {name}: frame line {ln[:40]!r}"); continue
             tics = int(m[5]) if m[5] else (int(m[3]) + int(m[4])) // 2; rest = m[6]; bright = 0x8000 if re.search(r"\bbright\b", rest, re.I) else 0
-            m = re.search(r"\b(A_\w+)(?:\s*\((.*)\))?", rest); act, m1, m2 = 0, 0, 0
+            m = re.search(r"\b(A_\w+|ACS_NamedExecute)(?:\s*\((.*)\))?", rest); act, m1, m2 = 0, 0, 0
             if m:
                 if m[1] in ACTIONS: act = ACTIONS.index(m[1])
                 elif m[1] not in ("A_BossDeath", "A_SetFloorClip", "A_UnSetFloorClip", "A_SetTranslucent", "A_BarrelDestroy", "A_Respawn"): note(f"actor {name}: {m[1]}")
-                if act >= 13:
+                if act == 16:
+                    f = faces.get((m[2] or "").strip(' "').lower())
+                    if f: m1, m2 = names.index(f[1]), f[0]
+                    else: act = 0; note(f"actor {name}: script {m[2]}")
+                elif act >= 13:
                     q = re.search(r'"(\w+)"', m[2] or ""); r = re.search(r"\((\d+)\s*,\s*(\d+)\)\s*\*\s*(\d+)", m[2] or "")
                     if act != 13: m1 = missiles.get(q[1] if q else "", k["MT_TROOPSHOT"])
                     if r: m2 = int(r[1]) | int(r[2]) << 8 | int(r[3]) << 16
@@ -107,5 +111,5 @@ def compile(text, rules, note):
         if not num: continue
         row = dict(make(n)[0], doomednum=num); things.append(row)
     if any(not 0 <= s[3] < nst + len(states) for s in states): raise ValueError("a state leads nowhere")
-    out = struct.pack("<4s3i", b"CQR1", len(states), len(things), len(sprites)) + b"".join(struct.pack("<7i", *s) for s in states) + b"".join(struct.pack("<23i", *(t[f] for f in FIELDS)) for t in things)
+    out = struct.pack("<4s4i", b"CQR2", len(states), len(things), len(sprites), len(names)) + b"".join(struct.pack("<7i", *s) for s in states) + b"".join(struct.pack("<23i", *(t[f] for f in FIELDS)) for t in things) + b"".join(n.encode("latin1")[:8].ljust(8, b"\0") for n in names)
     return out, sprites[known:]

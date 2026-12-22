@@ -40,6 +40,12 @@ def lumps(fs, walls, floors):
         elif n == "-": flats[n] = atlas.raw(np.zeros((8, 8), np.int16))
         else: lost.append(n)
     out, whole = [], []
+    # a picture no map shows keeps its name and number but not its pixels: loading them all takes a noticeable moment
+    runs = [(f, l) for _, l, f in atlas.ANIMS]
+    shown = lambda n: n in walls or n in floors or n[:3] in ("SW1", "SW2", "SKY", "CJS") or any(len(n) == len(f) and f <= n <= l for f, l in runs)
+    blank = np.zeros((8, 8), np.int16)
+    tex = {n: a if shown(n) else blank for n, a in tex.items()}
+    flats = {n: b if shown(n) or not b else atlas.raw(blank) for n, b in flats.items()}
     for i, (n, a) in enumerate(tex.items()): out.append((f"=T{i}", atlas.raw(a))); whole.append((n, a.shape[1], a.shape[0], i))
     for n in sorted(walls - set(tex) - {"-"}):
         if n not in flats: lost.append(n); continue
@@ -79,3 +85,9 @@ def level_names(text):
     """the package's own level names, without a leading "E1M1:" """
     import re
     return {m[1].upper(): re.sub(r"^E\dM\d\s*:\s*", "", m[2]) for m in re.finditer(r'HUSTR_(E\dM\d)\s*=\s*"([^"]*)"', text, re.I)}
+
+def sounds(text):
+    """SNDINFO: logical name -> the sound's lump without its DS or DP"""
+    import re
+    out = {m[1].lower(): m[2].lower()[2:] for m in re.finditer(r"^\s*([\w/]+)\s*=?\s*(d[sp]\w+)\s*$", re.sub(r"//[^\n]*", "", text), re.I | re.M)}
+    out.setdefault("menu/backup", "swtchx"); out.setdefault("menu/clear", "swtchx"); return out

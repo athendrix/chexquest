@@ -19,6 +19,7 @@
 #include "w_wad.h"
 #include "z_zone.h"
 #include "sv.h"
+#include "sv_ext.h"
 #include "../shared.h"
 
 void P_SpawnPlayer(mapthing_t *mthing);
@@ -178,6 +179,9 @@ static void LoadLevel(void) {
   generation++;
   gameepisode = levels.level[level - 1].episode; gamemap = levels.level[level - 1].map;
   secretexit = 0;
+  char path[32];
+  snprintf(path, sizeof path, "server/cq%d_%d.wad", game + 1, level);
+  SV_OpenLevel(path);
   P_SetupLevel(gameepisode, gamemap, 0, gameskill);
   if (!playerstartsingame[0]) I_Error("level %d has no player start", gamemap);
   for (int i = 0; i < MAXPLAYERS; i++) { levelstart[i] = players[i]; if (playeringame[i]) Spawn(i); }
@@ -205,7 +209,8 @@ static int HaveGame(int g) {
   snprintf(path, sizeof path, "server/cq%d.wad", g + 1);
   return g < CQ_GAMES && vh_asset_size(path) > 0;
 }
-static int NextGame(void) { int g = game + 1; while (g < CQ_GAMES && !HaveGame(g)) g++; return g; }
+enum { BONUS = 3 }; /* only ever started from the title: a grown-up should look through it first */
+static int NextGame(void) { int g = game + 1; while (g < BONUS && !HaveGame(g)) g++; return g < BONUS ? g : CQ_GAMES; }
 static void StartGame(int g, int start, int skill) {
   char path[32];
   snprintf(path, sizeof path, "server/cq%d.wad", g + 1);
@@ -284,6 +289,7 @@ static void Publish(void) {
   v->paused = state == CQS_LEVEL && paused; v->next = levels.count ? (secretexit ? levels.level[level - 1].secret : levels.level[level - 1].next) : 0; v->more = v->next || HaveGame(NextGame());
   v->leveltime = (uint32_t)leveltime; v->sound_seq = sound_seq; v->generation = (uint32_t)generation;
   v->totalkills = (uint16_t)totalkills; v->totalitems = (uint16_t)totalitems; v->totalsecret = (uint16_t)totalsecret;
+  v->slide[0] = sv_slide[0]; v->slide[1] = sv_slide[1];
   uint8_t *out = viewbuf + sizeof *v, *end = viewbuf + sizeof viewbuf;
   uint16_t self[MAXPLAYERS] = {0};
   if (game >= 0) {

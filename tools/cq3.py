@@ -39,6 +39,14 @@ def compiled(b):
             else: break
     return out
 
+sound_names = {}  # logical name -> sound; set by build_data.py
+def wall_faces(text):
+    """the scripts that only put one picture on one line's walls: {name: (line id, picture)}"""
+    out = {}
+    for n, (_, calls) in scripts(re.sub(r"//[^\n]*", "", text)).items():
+        if calls and all(f == "setlinetexture" and len(a) == 4 and isinstance(a[0], int) for f, a in calls) and len({(a[0], a[3]) for _, a in calls}) == 1: out[n] = (calls[0][1][0], calls[0][1][3].upper())
+    return out
+
 class Map:
     def __init__(self, lumps, note):
         self.k = k = udmf.read(lumps); self.note = note
@@ -48,7 +56,7 @@ class Map:
             for t in {s["id"], *map(int, str(s.get("moreids", "")).split())}: self.tag[t].append(i)
         self.sc = scripts(k["script"]); self.sc.update({str(n): (False, c) for n, c in compiled(k["behavior"]).items()}); self.names = {}; self.sounds = {}
         self.planes = [[[0.0, 0.0, float(s["heightfloor"])], [0.0, 0.0, float(s["heightceiling"])]] for s in self.C]
-        self.slopes(); self.stacks()
+        self.slopes(); self.stacks(); self.moving(); self.sliding()
     def side(self, l, back): i = l["sideback" if back else "sidefront"]; return None if i < 0 else self.S[i]["sector"]
     def slopes(self):
         corners = collections.defaultdict(set)
@@ -85,6 +93,38 @@ class Map:
             if l["special"] == 160:
                 for t in self.tag[l["arg0"]]: self.stack.append((t, self.side(l, 0), l["arg1"], l["arg2"], l["arg3"], l["sidefront"]))
         self.stack.sort(key=lambda s: (s[0], -self.C[s[1]]["heightceiling"]))
+    def moving(self):
+        """scripts that run from the start: what scrolls (client) and what carries things along (server)"""
+        self.scroll = collections.defaultdict(lambda: [0.0] * 4); self.wallscroll = {}; self.carry = []
+        for name, (always, calls) in self.sc.items():
+            for f, a in calls if always else ():
+                if f in ("scroll_floor", "scroll_ceiling") and len(a) == 4:
+                    p = 2 * (f == "scroll_ceiling")
+                    for i in self.tag[a[0]]:
+                        if p or a[3] in (0, 2): self.scroll[i][p] -= a[1] / 32; self.scroll[i][p + 1] += a[2] / 32
+                        if not p and a[3] > 0: self.carry.append((i, round(a[1] * 65536 / 32 * 3 / 32), round(a[2] * 65536 / 32 * 3 / 32)))
+                elif f == "scroll_texture_both" and len(a) == 5:
+                    for l in self.L:
+                        if l["id"] == a[0]:
+                            for k in ("sidefront", "sideback"):
+                                if l[k] >= 0: self.wallscroll[l[k]] = ((a[1] - a[2]) / 64, (a[3] - a[4]) / 64)
+                elif f == "sector_setcolor": pass  # a red tint; only for looks
+                else: self.note(f"script {name} from the start: {f}{tuple(a)}")
+    def sliding(self):
+        """polyobject doors: box walls kept in a corner of the map, moved to where the door belongs"""
+        at = {(t["type"], t["angle"]): (t["x"], t["y"]) for t in self.T if t["type"] in (9300, 9301)}
+        first = {l["arg0"]: l for l in self.L if l["special"] == 1}; self.leaf = []; self.leafwalls = []
+        for n in sorted(first):
+            if (9300, n) not in at or (9301, n) not in at: self.note(f"sliding door {n} has no place"); continue
+            dx, dy = (at[9301, n][k] - at[9300, n][k] for k in (0, 1)); walls = [first[n]]
+            walls += [l for l in self.L if l["special"] == 8 and l["arg0"] == n and l["sideback"] < 0]
+            ang, dist, mirror = {(l["arg2"], l["arg3"], first[n]["arg1"]) for l in walls[1:]}.pop(); step = {0: (1, 0), 64: (0, 1), 128: (-1, 0), 192: (0, -1)}.get(ang)
+            if step is None or not 0 < dist < 256 or len(self.leaf) == 2: self.note(f"sliding door {n}: angle {ang}, distance {dist}"); continue
+            p = [(self.P[l[v]][0] + dx, self.P[l[v]][1] + dy) for l in walls for v in ("v1", "v2")]
+            xs, ys = [q[0] for q in p], [q[1] for q in p]
+            for l, a, b in zip(walls, p[::2], p[1::2]): self.leafwalls.append((*a, *b, self.S[l["sidefront"]]["texturemiddle"], len(self.leaf), step))
+            self.leaf.append((*(round(v * 65536) for v in (min(xs), min(ys), max(xs), max(ys))), *step, dist, max(1, walls[1]["arg1"] // 8), walls[1]["arg4"], n))
+            self.names.setdefault(self.S[walls[0]["sidefront"]]["texturemiddle"].upper(), len(self.names))
     def tex(self, n): return self.names.setdefault(n.upper(), len(self.names))
     def sound(self, n): return self.sounds.setdefault(n.lower(), len(self.sounds))
     def action(self, sp, a, line):
@@ -100,7 +140,6 @@ class Map:
         if sp == 207: return [(A["PLAT_PERPETUAL"], tag, a[1], a[2], a[3])]
         if sp == 112: return [(A["LIGHT"], tag, a[1], 0, 0)]
         if sp == 243: return [(A["EXIT"], 0, 0, 0, 0)]
-        if sp == 8: return [(A["POLY_SLIDE"], a[0], a[1], a[2], a[3] << 16 | a[4])]
         self.note(f"line special {sp} {tuple(a)}"); return []
     def script(self, name, given=(), depth=0):
         if name.lower() not in self.sc or depth > 4: self.note(f"no script {name}"); return []
@@ -118,10 +157,14 @@ class Map:
             elif f == "elevator_raisetonearest": out.append((A["ELEVATOR_NEAREST"], a[0], a[1], 0, 0))
             elif f == "exit_normal": out.append((A["EXIT"], 0, 0, 0, 0))
             elif f == "delay": out.append((A["DELAY"], 0, a[0], 0, 0))
-            elif f == "polyobj_doorslide": out.append((A["POLY_SLIDE"], a[0], a[1], a[2], a[3] << 16 | a[4]))
+            elif f == "polyobj_doorslide": out.append((A["POLY_SLIDE"], a[0], 0, 0, 0))
             elif f == "setlinetexture" and all(isinstance(v, int) for v in a[:3]) and len(a) == 4: out.append((A["SET_TEXTURE"], a[0], self.tex(a[3]), a[1], a[2]))
             elif f == "tagwait": out.append((A["WAIT_MOVING"], a[0], 0, 0, 0))
-            elif f == "playsound": out.append((A["SOUND"], a[0], self.sound(a[1]), 0, 0))
+            elif f == "playsound":
+                import audio
+                names = [n for n, _ in audio.sfx_names()]; w = sound_names.get(str(a[1]).lower())
+                if w in names: out.append((A["SOUND"], a[0], names.index(w), 0, 0))
+                else: self.note(f"sound {a[1]}")
             elif f == "setmusic": out.append((A["MUSIC"], 0, 0, 0, 0))
             elif f in ("setlinespecial", "print", "spawn", "tagwait_"): pass  # these lines work once anyway
             elif f == "thingcount": out.append((A["IF_NONE_LEFT"], a[1], 0, 0, 0))
@@ -132,7 +175,7 @@ class Map:
         acts, when, seen = [], {}, {}
         for i, l in enumerate(self.L):
             sp = l["special"]; a = [l[f"arg{j}"] for j in range(5)]
-            if sp in (0, 1, 9, 57, 118, 160, 181, 208): continue
+            if sp in (0, 1, 8, 9, 57, 118, 160, 181, 208): continue  # 8 is the sliding doors themselves
             w = sum(b for n, b in (("playercross", CROSS), ("playeruse", USE), ("impact", SHOOT), ("monstercross", CROSS | MONSTER), ("monsteruse", USE | MONSTER), ("monsteractivate", MONSTER), ("repeatspecial", REPEAT), ("playeruseback", USEBACK)) if l.get(n))
             if not w & (CROSS | USE | SHOOT): self.note(f"special {sp} that nothing triggers"); continue
             lock = 0
@@ -173,7 +216,7 @@ class Map:
             ("REJECT", b""), ("BLOCKMAP", self.blockmap()),
             ("STACKS", pack("<iiiiii", self.stack)), ("ACTIONS", pack("<Hhiii", acts)),
             ("NAMES", b"".join(t8(n) for n in self.names)), ("MORETAGS", pack("<ii", [(t, i) for t, v in sorted(self.tag.items()) if t for i in v])),
-            ("DEATHS", pack("<HH", self.deaths))]
+            ("DEATHS", pack("<HH", self.deaths)), ("CARRY", pack("<iii", self.carry)), ("LEAVES", pack("<10i", self.leaf))]
     def special(self, n):
         """-> Doom's own sector numbers: GZDoom keeps them from 64 up, with damage and secrets as extra bits"""
         if n & 0x400: return 9

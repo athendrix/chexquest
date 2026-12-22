@@ -21,9 +21,12 @@ typedef struct { int32_t sector, firstseg, nsegs, firstpoint, npoints; } gsub_t;
 typedef struct { float x, y, dx, dy; int16_t box[2][4]; uint32_t child[2]; } gnode_t;
 typedef struct { float x, y; } gpoint_t;
 typedef struct { int32_t target, control; uint16_t alpha, flags, pic, type; } gstack_t; /* a slab in sector `target`, from the floor to the ceiling of `control` */
+typedef struct { float pan[2][2], turn[2], scroll[2][2]; int16_t light[2]; } gsecx_t; /* floor, then ceiling */
+typedef struct { int16_t dx[3], dy[3], light, fixed; float su, sv; } gsidex_t; /* top, middle, bottom */
+typedef struct { float x1, y1, x2, y2; uint16_t pic, leaf; float dx, dy; } gleaf_t; /* a wall of sliding door `leaf` */
 extern struct geo {
-  int nsectors, nsides, nlines, nsegs, nsubs, nnodes, npoints, nverts, nstacks;
-  gsector_t *sectors; gside_t *sides; gline_t *lines; gseg_t *segs; gsub_t *subs; gnode_t *nodes; gpoint_t *points; gstack_t *stacks;
+  int nsectors, nsides, nlines, nsegs, nsubs, nnodes, npoints, nverts, nstacks, nsecx, nsidex, nleaves; /* secx, sidex: none, or one each */
+  gsector_t *sectors; gside_t *sides; gline_t *lines; gseg_t *segs; gsub_t *subs; gnode_t *nodes; gpoint_t *points; gstack_t *stacks; gsecx_t *secx; gsidex_t *sidex; gleaf_t *leaves;
   int *firststack; /* nsectors + 1 of them: slabs are sorted by sector */
 } geo;
 extern int numpics, numpages, texfirstflat, skies[3] /* per episode */, skyflat, hole, lastrows;
@@ -31,7 +34,9 @@ extern pic_t *pics;
 extern uint8_t *pagedata;      /* numpages x PAGE x PAGE, palette indices */
 extern uint8_t *lut;           /* 34 light levels x 256 colours x RGB */
 enum { PAGE = 2048, LEVELS = 34 };
-int LoadGame(int game);        /* 1 = loaded (or already there) */
+enum { LOAD_DONE = 1, LOAD_WAIT = 2 }; /* 0 = missing or damaged */
+int LoadGame(int game);        /* asks for a game's pictures; the old ones stay until LoadMore has them all */
+int LoadMore(void);
 extern cq_levels levels;       /* of the game LoadGame was last asked for */
 int LoadLevelGeo(int game, int level);
 int LoadedGame(void);          /* the game whose pictures are loaded, -1 = none */

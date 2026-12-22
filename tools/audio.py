@@ -9,6 +9,20 @@ def sfx_names():
     body = src[src.index("S_sfx[] ="):]
     return [(m[1].lower(), (m[2] or "")) for m in re.finditer(r'SOUND(?:_LINK)?\s*\("(\w+)"\s*,\s*\d+\s*(?:,\s*sfx_(\w+))?', body)]
 
+def from_wav(b):
+    """a WAV file -> Doom's own sound format (8 bits, mono), or nothing if it isn't plain samples"""
+    import io, wave
+    import numpy as np
+    try:
+        with wave.open(io.BytesIO(b)) as w:
+            c, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes(); raw = w.readframes(n)
+    except (wave.Error, EOFError): return b""
+    if width not in (1, 2) or not 0 < rate < 65536 or len(raw) > 32 << 20: return b""
+    a = np.frombuffer(raw[:len(raw) // (width * c) * width * c], "<i2" if width == 2 else np.uint8).astype(float).reshape(-1, c).mean(1)
+    if width == 2: a = a / 256 + 128
+    pcm = np.clip(a.round(), 0, 255).astype(np.uint8).tobytes()
+    return b"\x03\0" + struct.pack("<HI", rate, len(pcm) + 32) + b"\x80" * 16 + pcm + b"\x80" * 16
+
 def varlen(n):
     out = [n & 127]
     while n > 127: n >>= 7; out.append(n & 127 | 128)
@@ -69,6 +83,7 @@ def build(lumps, out, name, font):
     files, nsound = [], 0
     for n, link in sfx_names():
         b = d.get("DS" + n.upper()) or d.get("DS" + link.upper(), b"")
+        if b[:4] == b"RIFF": b = from_wav(b)
         if len(b) < 48 or b[:2] != b"\x03\0": files.append(""); continue
         rate, count = struct.unpack_from("<HI", b, 2)
         pcm = b[8:8 + count][16:-16] if count > 64 else b[8:8 + count]

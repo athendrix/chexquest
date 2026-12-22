@@ -80,13 +80,17 @@ def exe_tables(exe):
     if len(texts) != NTEXT: die(f"found {len(texts)} of {NTEXT} messages in the executable")
     return rules, b"".join(t[:63].ljust(64, b"\0") for t in texts)
 
-def server_lumps(maps, rest):
+def write_game(srv, name, maps, rest):
+    """maps: each level's lumps, in play order"""
+    write_wad(f"{srv}/{name}.wad", server_lumps(rest))
+    for i, m in enumerate(maps): write_wad(f"{srv}/{name}_{i + 1}.wad", m)
+
+def server_lumps(rest):
     keep = ("TEXTURE1", "TEXTURE2", "SWITCHES")
     out = [(n, d) for n, d in rest if n in keep]
     names = [n for n, _ in rest]
     a, z = names.index("F_START"), len(names) - 1 - names[::-1].index("F_END")
     out += [(n, b"") for n in names[a:z + 1]]
-    for m in maps: out += maps[m]
     return out
 
 def write_levels(out, name, art, levels):
@@ -114,7 +118,7 @@ def main():
         maps, rest = split(lumps)
         maps = {m: maps[m] for m in sorted(maps) if re.fullmatch(r"E1M[1-5]", m)}  # the rest are Doom's, left on the CD
         if len(maps) != 5: die(f"{name}: expected levels E1M1 to E1M5, found {list(maps)}")
-        write_wad(f"{srv}/{name}.wad", server_lumps(maps, rest))
+        write_game(srv, name, list(maps.values()), rest)
         write_levels(a.out, name, 0, [(1, i, i % 5 + 1 if i < 5 else 0, i % 5 + 1 if i < 5 else 0, "") for i in range(1, 6)])
         info, tex, flats = atlas.build(rest, f"{ast}/{name}.pics")
         print(f"{name}: {info}; {audio.build(rest, ast, name, font)}")
@@ -123,21 +127,24 @@ def main():
             print(f"  {k}: {n} floor pieces, {empty} without area")
     if a.chex3:
         fs = ipk3.files(a.chex3); odd = {}; maps = {}
+        root = lambda want: next(b for n, b in fs.items() if "/" not in n and ipk3.stem(n) == want).decode("latin1")
+        cq3.sound_names = ipk3.sounds(root("SNDINFO"))
         for n in sorted(k for k in fs if re.fullmatch(r"maps/e[123]m[1-5]\.wad", k)):
             name = n[5:9].upper(); lump = dict(l for l in read_wad_bytes(fs[n], n)); maps[name] = cq3.Map(lump, lambda t, name=name: odd.setdefault(t, set()).add(name)); maps[name].out = maps[name].lumps(name)
         if len(maps) != 15: die(f"{a.chex3}: expected 15 levels, found {len(maps)}")
         walls = {s[k].upper() for m in maps.values() for s in m.S for k in ("texturetop", "texturebottom", "texturemiddle")} | {n for m in maps.values() for n in m.names}
         floors = {s[k].upper() for m in maps.values() for s in m.C for k in ("texturefloor", "textureceiling")} | {"F_SKY1"}
-        root = lambda want: next(b for n, b in fs.items() if "/" not in n and ipk3.stem(n) == want).decode("latin1")
         moving, switches = ipk3.moving(root("ANIMDEFS")); walls |= {n for s in switches for n in s} | {q for a in moving for q in (a[0], *a[2])}
-        title = ipk3.level_names(root("LANGUAGE"))
+        faces = cq3.wall_faces(next((b for n, b in fs.items() if n.startswith("acs/") and n.endswith(".acs")), b"").decode("latin1")); walls |= {t for _, t in faces.values()}
+        title = ipk3.level_names(next((b for n, b in fs.items() if n in ("language.enu", "language.txt")), b"").decode("latin1"))
+        if len(title) < 15: print(f"  only {len(title)} of 15 level names found")
         rest, lost = ipk3.lumps(fs, walls, floors)
         rest.append(("SWITCHES", b"".join(n.encode("latin1").ljust(8, b"\0")[:8] for s in switches for n in s)))
         for t, w in odd.items(): print(f"  not understood: {t} in {sorted(w)}")
         if lost: print("  pictures not found:", lost)
-        write_wad(f"{srv}/cq3.wad", server_lumps({n: m.out for n, m in maps.items()}, rest))
+        write_game(srv, "cq3", [m.out for m in maps.values()], rest)
         names = list(maps); write_levels(a.out, "cq3", 0, [(int(n[1]), int(n[3]), i + 2 if i < 14 else 0, i + 2 if i < 14 else 0, title.get(n, "")) for i, n in enumerate(names)])
-        things, extra = decorate.compile(next(b for n, b in fs.items() if ipk3.stem(n).upper() == "DECORATE").decode("latin1"), rules, lambda t: print("  left out:", t))
+        things, extra = decorate.compile(root("DECORATE"), rules, lambda t: print("  left out:", t), faces)
         open(f"{srv}/cq3.rul", "wb").write(things)
         info, tex, flats = atlas.build(rest, f"{ast}/cq3.pics", extra, ("SKY1", "SKY2", "CJSKY3A"), moving); print(f"cq3: {info}; {audio.build(rest, ast, 'cq3', font)}")
         for i, (n, m) in enumerate(maps.items()): k, empty = geo.build_map(m, tex, flats, f"{ast}/cq3_{i + 1}.geo"); print(f"  {n}: {k} floor pieces, {empty} without area")
@@ -147,7 +154,7 @@ def main():
         maps = {k: [m[0], *bonus.restyle(dict(m[1:]), tex, flats).items()] for k, m in maps.items()}
         lv = bonus.levels({k: dict(m[1:]) for k, m in maps.items()})
         if not lv: die(f"{a.doom} has no E1M1-style levels")
-        write_wad(f"{srv}/cq4.wad", server_lumps({f"E{e}M{m}": maps[f"E{e}M{m}"] for e, m, *_ in lv}, rest))
+        write_game(srv, "cq4", [maps[f"E{e}M{m}"] for e, m, *_ in lv], rest)
         write_levels(a.out, "cq4", 1, lv)
         for i, (e, m, *_) in enumerate(lv): geo.build({x: y for x, y in maps[f"E{e}M{m}"][1:]}, tex, flats, f"{ast}/cq4_{i + 1}.geo")
         print(f"cq4: {len(lv)} bonus levels")

@@ -42,8 +42,12 @@ static void ReadView(void) {
   if ((size_t)n < sizeof v + v.nmobjs * sizeof(cq_mobj) + v.nsectors * sizeof(cq_sector) + v.nsides * sizeof(cq_side) + v.nsounds * sizeof(cq_sound)) return;
   int fresh = 0;
   if (v.state != CQS_TITLE && (int)v.generation != loadedgen) {
-    loadedgen = (int)v.generation; fresh = 1;
-    if (!LoadGame(v.game) || !LoadLevelGeo(v.game, v.level)) { geo.nsectors = 0; vh_log("this level's picture data is missing or damaged"); }
+    int got = LoadGame(v.game);
+    fresh = 1;
+    if (got == LOAD_WAIT) geo.nsectors = 0; /* ask again next tick */
+    else loadedgen = (int)v.generation;
+    if (got == LOAD_WAIT) {}
+    else if (!got || !LoadLevelGeo(v.game, v.level)) { geo.nsectors = 0; vh_log("this level's picture data is missing or damaged"); }
     else { Alloc(&now); Alloc(&before); free(mapped); mapped = calloc((size_t)geo.nlines + 1, 1); }
   }
   before.v = now.v; before.valid = now.valid; before.nmobjs = now.nmobjs;
@@ -83,6 +87,7 @@ VH_EXPORT(valhalla_update) void valhalla_update(void) {
   cq_cmd c = {0};
   InputCommand(&c);
   vh_command_send(&c, sizeof c);
+  LoadMore();
   ReadView();
 }
 
@@ -122,7 +127,7 @@ VH_EXPORT(valhalla_render) void valhalla_render(void) {
   behind = (double)ticks - clock_ticks;
   tickfrac = behind > 1 ? 0 : behind < 0 ? 1 : (float)(1 - behind);
 
-  if (!pics) LoadGame(0);
+  if (!pics) { LoadGame(0); while (LoadMore() == LOAD_WAIT) {} } /* starting up: there is nothing to show without them */
   SceneBegin();
   memset(cam.tint, 0, sizeof cam.tint);
   cam.fixedmap = 0;

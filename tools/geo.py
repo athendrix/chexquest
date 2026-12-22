@@ -2,9 +2,10 @@
 
 Doom's BSP leaves have only their walls; the open sides are found here by cutting the map's
 bounding box with the partition lines, so the console never has to."""
-import struct
+import math, struct
 
 SUB = 0x8000
+s16 = lambda v: max(-32768, min(32767, round(v)))
 
 def recs(b, fmt):
     n = struct.calcsize(fmt); return [struct.unpack_from(fmt, b, i * n) for i in range(len(b) // n)]
@@ -28,10 +29,9 @@ def clean(poly):
     while len(out) > 1 and abs(out[0][0] - out[-1][0]) + abs(out[0][1] - out[-1][1]) <= 0.02: out.pop()
     return out if len(out) > 2 else []
 
-def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts, stacks=()):
+def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts, stacks=(), secx=(), sidex=(), leaves=()):
     """secs: (floor, ceiling, pics, light, special, 6 plane numbers) and so on, as cl.h has them"""
-    out = bytearray(struct.pack("<4s9i", b"CQG2", len(secs), len(sides), len(lines), len(segs), len(subs), len(nodes), len(pv), nverts, len(stacks)))
-    s16 = lambda v: max(-32768, min(32767, round(v)))
+    out = bytearray(struct.pack("<4s12i", b"CQG3", len(secs), len(sides), len(lines), len(segs), len(subs), len(nodes), len(pv), nverts, len(stacks), len(secx), len(sidex), len(leaves)))
     for s in secs: out += struct.pack("<iiHHhh6f", *s)
     for s in sides: out += struct.pack("<hhHHHH", s16(s[0]), s16(s[1]), *s[2:])
     for l in lines: out += struct.pack("<hhhhHH", *map(s16, l[:4]), l[4], l[5])
@@ -40,6 +40,9 @@ def write(path, secs, sides, lines, segs, subs, nodes, pv, nverts, stacks=()):
     for n in nodes: out += struct.pack("<4f8h2I", *n)
     for p in pv: out += struct.pack("<2f", *p)
     for s in stacks: out += struct.pack("<2i4H", *s)
+    for s in secx: out += struct.pack("<10f2h", *s)
+    for s in sidex: out += struct.pack("<8h2f", *s)
+    for s in leaves: out += struct.pack("<4f2H2f", *s)
     open(path, "wb").write(out)
 
 def pieces(verts, segs, subs, nodes):
@@ -81,7 +84,12 @@ def build_map(m, tex, flats, path):
              f[0], f[1], c[0], c[1], f[2] - s["heightfloor"], c[2] - s["heightceiling"]) for s, (f, c) in zip(m.C, m.planes)]
     write(path, secs, [(s["offsetx"], s["offsety"], t(s["texturetop"]), t(s["texturebottom"]), t(s["texturemiddle"]), s["sector"]) for s in m.S],
           [(*P[l["v1"]], *P[l["v2"]], flag(l), 0) for l in m.L], oseg, osub, nodes, pv, len(P),
-          [(tg, c, min(255, max(0, al)), fg & 0xffff, t(m.S[sd]["texturemiddle"]), ty & 255) for tg, c, ty, fg, al, sd in m.stack])
+          [(tg, c, min(255, max(0, al)), fg & 0xffff, t(m.S[sd]["texturemiddle"]), ty & 255) for tg, c, ty, fg, al, sd in m.stack],
+          # pan, turn and scroll of each floor and ceiling; what sets each part of a wall apart
+          [(*(float(s.get(k + p, 0) or 0) for p in ("floor", "ceiling") for k in ("xpanning", "ypanning")), *(math.radians(float(s.get("rotation" + p, 0) or 0)) for p in ("floor", "ceiling")),
+            *m.scroll.get(i, (0, 0, 0, 0)), int(s.get("lightfloor", 0) or 0), int(s.get("lightceiling", 0) or 0)) for i, s in enumerate(m.C)],
+          [(*(s16(s.get(k + p, 0) or 0) for k in ("offsetx_", "offsety_") for p in ("top", "mid", "bottom")), s16(s.get("light", 0) or 0), 1 if s.get("lightabsolute") else 0, *m.wallscroll.get(i, (0, 0))) for i, s in enumerate(m.S)],
+          [(x1, y1, x2, y2, t(p), n, float(d[0]), float(d[1])) for x1, y1, x2, y2, p, n, d in m.leafwalls])
     return len(osub), sum(1 for p in polys if not p)
 
 def build(m, tex, flats, path):

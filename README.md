@@ -12,8 +12,8 @@ message text are all read from your files at build time (`.gitignore` blocks the
 | part | state |
 |---|---|
 | Chex Quest 1 and 2 | all ten levels; finishing one leads into the next game |
-| Chex Quest 3 (v2.0, GZDoom) | all 15 levels load with slopes, stacked floors, scripted doors, their own creatures and boss endings. Not done: sliding door panels (the doorways stand open), scripted sounds, scrolling floors, sky portals |
-| Bonus Quest | level layouts from your own DOOM.WAD, SIGIL and SIGIL II in Chex Quest's art, up to 54 levels. **Look through them before children play** |
+| Chex Quest 3 (v2.0, GZDoom) | all 15 levels, with slopes, stacked floors, scripted and sliding doors, conveyors, scripted sounds, their own creatures and boss endings. Not done: sky portals (a few distant views), coloured fog and tints, one particle fountain |
+| Bonus Quest | level layouts from your own DOOM.WAD, SIGIL and SIGIL II in Chex Quest's art, up to 54 levels. Only started from the title, never by finishing another game. **Look through them before children play** |
 | Drawing | WebGPU, with a CPU fallback; adaptive resolution; split-screen |
 | Sound | effects, and music when a soundfont is given |
 | Co-op | up to four, joining and leaving at any time; players can't hurt or block each other unless the setting says so |
@@ -63,7 +63,7 @@ valhalla check build/chexquest.hall
 
 `tests/run.sh` runs the server natively under sanitizers (needs 32-bit gcc): random players joining, leaving and
 sending nonsense, then a sweep that wakes and zorches everything in each Chex Quest level and beats every scripted
-boss. To look at one level, use `valhalla run` with `--set quick_start=3 --set quick_level=6`.
+boss and the sliding doors. To look at one level, use `valhalla run` with `--set quick_start=3 --set quick_level=6`.
 
 When an online guest's program quits without saying goodbye, the host pauses for about ten seconds until the console
 gives up on the connection. Valhalla's own minimal example does the same, so it isn't fixed here.
